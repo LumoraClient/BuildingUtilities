@@ -1,34 +1,55 @@
 package dev.lumora.building;
 
+import dev.lumora.api.Registration;
 import dev.lumora.api.addon.AddonContext;
 import dev.lumora.api.addon.LumoraAddon;
+import dev.lumora.api.building.BlockHit;
 import dev.lumora.api.building.Building;
+import dev.lumora.api.building.ItemSpec;
 import dev.lumora.api.building.UseHandler;
+import dev.lumora.api.config.BooleanSetting;
 import dev.lumora.api.config.SettingsGroup;
 import dev.lumora.api.event.client.ClientTickEvent;
+import dev.lumora.api.event.client.ResourcesReloadedEvent;
 import dev.lumora.api.event.client.WorldLeaveEvent;
 import dev.lumora.api.i18n.Translations;
 import dev.lumora.api.input.Keys;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Random;
 
 /**
- * BuildingUtilities: building tools for creative mode on the Lumora API 1.10 (Minecraft 26.1 and newer). Stage 1:
- * Interaction Control, Block Picker, Fast Place / Fast Break and Block Replacer. Everything is a normal game action a
- * player in creative mode could also do by hand; no commands. Leaving creative mode switches the tools off.
+ * BuildingUtilities: building tools for creative mode on the Lumora API 1.11 (Minecraft 26.1 and newer): Interaction
+ * Control, Block Picker, Fast Place / Fast Break, Block Replacer, Tinker, Color Picker, Hotbar Pool and Item search.
+ * Everything is a normal game action a player in creative mode could also do by hand; no commands. Leaving creative
+ * mode switches the tools off.
  */
 public final class BuildingUtilitiesAddon implements LumoraAddon {
     public static final String ID = "building-utilities";
     static final String K = ID + ".";
+    static final String S = ID + ".setting.";
+    static final int START_COLOR = 0xFF55FF55;
+    static final int END_COLOR = 0xFFFF5555;
 
     InteractionControl interaction;
     BlockPicker picker;
     FastClick fast;
     BlockReplacer replacer;
+    Tinker tinker;
+    ColorPicker color;
+    HotbarPool pool;
+    BooleanSetting search;
+    private AddonContext context;
+    private Building building;
+    private Registration startMark;
+    private Registration endMark;
+    private String marked = "";
 
     @Override
     public void onInitialize(AddonContext context) {
+        this.context = context;
         settings(context.configuration().settings());
     }
 
@@ -37,70 +58,229 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         picker = new BlockPicker(s);
         fast = new FastClick(s);
         replacer = new BlockReplacer(s);
+        tinker = new Tinker(s);
+        color = new ColorPicker(s);
+        s.button("color_open", this::openColorPicker).requires(color.enabled).description(S + "color_open.description");
+        pool = new HotbarPool(s, new Random());
+        s.button("pool_open", this::openPool).requires(pool.enabled).description(S + "pool_open.description");
+        search = s.toggle("search", true).section(S + "section.search").description(S + "search.description");
+        s.button("search_open", this::openSearch).requires(search).description(S + "search_open.description");
     }
 
     @Override
     public void onEnable(AddonContext context) {
+        this.context = context;
         Building b = context.building();
+        building = b;
         Translations t = context.translations();
         if (!b.available()) {
             context.logger().warn("The building tools need Minecraft 26.1 or newer");
             return;
         }
-        // the replacer first: a replaced click must not also count as a sneak click
-        b.onUse((hit, held) -> {
-            UseHandler.Decision d = replacer.onUse(b, hit, held);
-            return d != UseHandler.Decision.NORMAL ? d : interaction.decide(hit, held, b.creative());
-        });
+        b.onUse((hit, held) -> onUse(b, hit, held));
         b.onPick(hit -> picker.pick(b, hit));
-        context.keybinds().register("interaction", K + "key.interaction", Keys.G, () -> {
-            if (switchable(context, b, interaction.enabled.get(), "interaction")) {
-                boolean on = interaction.toggle();
-                context.notifications().info(t.translate(K + "tool.interaction"), t.translate(K + (on ? "state.on" : "state.off")));
-            }
+        key("interaction", Keys.G, interaction.enabled, () -> say("interaction", interaction.toggle()));
+        key("replacer", Keys.UNBOUND, replacer.enabled, () -> say("replacer", replacer.toggle()));
+        key("tinker", Keys.UNBOUND, tinker.enabled, () -> say("tinker", tinker.toggle()));
+        key("pool", Keys.UNBOUND, pool.enabled, () -> {
+            say("pool", pool.toggle());
+            refreshMarks();
         });
-        context.keybinds().register("replacer", K + "key.replacer", Keys.UNBOUND, () -> {
-            if (switchable(context, b, replacer.enabled.get(), "replacer")) {
-                boolean on = replacer.toggle();
-                context.notifications().info(t.translate(K + "tool.replacer"), t.translate(K + (on ? "state.on" : "state.off")));
-            }
-        });
+        key("pool_start", Keys.UNBOUND, pool.enabled, () -> setPoint(true));
+        key("pool_end", Keys.UNBOUND, pool.enabled, () -> setPoint(false));
+        context.keybinds().register("color_picker", K + "key.color_picker", Keys.UNBOUND, this::openColorPicker);
+        context.keybinds().register("item_search", K + "key.item_search", Keys.UNBOUND, this::openSearch);
+        context.keybinds().register("pool_window", K + "key.pool_window", Keys.UNBOUND, this::openPool);
         context.events().subscribe(ClientTickEvent.class, e -> tick(b));
-        context.events().subscribe(WorldLeaveEvent.class, e -> {
-            interaction.active = false;
-            replacer.active = false;
-        });
+        context.events().subscribe(WorldLeaveEvent.class, e -> switchOff());
+        context.events().subscribe(ResourcesReloadedEvent.class, e -> color.forget());
         context.widgets().register(new ToolsWidget(context.theme().widgetStyle(), () -> activeTools(b, t),
                 List.of(t.translate(K + "tool.interaction"), t.translate(K + "tool.replacer") + ": "
-                        + t.translate(K + "setting.replacer_mode.default"))));
+                        + t.translate(S + "replacer_mode.default"))));
     }
 
-    /** A tool can only be switched on in creative mode and while its setting is on; tells the player otherwise. */
-    private static boolean switchable(AddonContext context, Building b, boolean enabled, String tool) {
+    /** A key that switches a tool: only in creative mode and while its setting is on. */
+    private void key(String id, int defaultKey, BooleanSetting enabled, Runnable action) {
+        context.keybinds().register(id, K + "key." + id, defaultKey, () -> {
+            if (switchable(enabled.get(), id)) {
+                action.run();
+            }
+        });
+    }
+
+    private void say(String tool, boolean on) {
         Translations t = context.translations();
+        context.notifications().info(t.translate(K + "tool." + tool), t.translate(K + (on ? "state.on" : "state.off")));
+    }
+
+    private boolean switchable(boolean enabled, String tool) {
+        Translations t = context.translations();
+        String title = t.translate(K + "tool." + (tool.startsWith("pool") ? "pool" : tool));
         if (!enabled) {
-            context.notifications().warning(t.translate(K + "tool." + tool), t.translate(K + "state.disabled"));
+            context.notifications().warning(title, t.translate(K + "state.disabled"));
             return false;
         }
-        if (!b.creative()) {
-            context.notifications().warning(t.translate(K + "tool." + tool), t.translate(K + "state.creative_only"));
+        if (!building.creative()) {
+            context.notifications().warning(title, t.translate(K + "state.creative_only"));
             return false;
         }
         return true;
     }
 
+    /** One right-click on a block: Tinker, then the hotbar pool picks the slot, then Replacer, then Interaction Control. */
+    UseHandler.Decision onUse(Building b, BlockHit hit, ItemSpec held) {
+        boolean creative = b.creative();
+        if (tinker.opens(hit, held, creative)) {
+            if (context != null) {
+                context.screens().open(new TinkerView(b, context.theme(), context.translations(), hit, this::closeView));
+            }
+            return UseHandler.Decision.CANCEL;
+        }
+        ItemSpec item = held;
+        if (pool.on() && creative) {
+            ItemSpec[] bar = new ItemSpec[HotbarPool.SLOTS];
+            for (int i = 0; i < bar.length; i++) {
+                bar[i] = b.hotbar(i);
+            }
+            int slot = pool.choose(bar, HotbarPool.placedAt(hit));
+            if (slot >= 0 && slot != b.selectedSlot()) {
+                b.selectHotbar(slot);
+                item = bar[slot];
+            }
+        }
+        UseHandler.Decision d = replacer.onUse(b, hit, item);
+        return d != UseHandler.Decision.NORMAL ? d : interaction.decide(hit, item, creative);
+    }
+
+    private void closeView() {
+        if (context != null) {
+            context.screens().back();
+        }
+    }
+
+    // --- windows
+
+    void openColorPicker() {
+        if (context == null || building == null || !color.enabled.get()) {
+            return;
+        }
+        Building b = building;
+        Optional<BlockHit> target = b.target();
+        int start = 0x808080;
+        if (target.isPresent() && !target.get().block().isAir()) {
+            start = b.averageColor(target.get().block().id());
+        } else if (b.mainHand().block()) {
+            start = b.averageColor(b.mainHand().id());
+        }
+        context.screens().open(new ColorPickerView(b, context.theme(), context.translations(), color, start,
+                item -> giveToHotbar(b, item)));
+    }
+
+    /** Puts a block into the hotbar like the block picker (an existing slot first) and selects it. Creative only. */
+    static boolean giveToHotbar(Building b, ItemSpec item) {
+        if (!b.creative()) {
+            return false;
+        }
+        ItemSpec[] bar = new ItemSpec[9];
+        for (int i = 0; i < 9; i++) {
+            bar[i] = b.hotbar(i);
+        }
+        BlockPicker.Plan p = BlockPicker.plan(bar, b.selectedSlot(), item, true);
+        if (p.put() && !b.setCreativeSlot(p.slot(), item)) {
+            return false;
+        }
+        b.selectHotbar(p.slot());
+        return true;
+    }
+
+    void openSearch() {
+        if (context == null || building == null || !search.get()) {
+            return;
+        }
+        if (!building.creative()) {
+            Translations t = context.translations();
+            context.notifications().warning(t.translate(K + "tool.search"), t.translate(K + "state.creative_only"));
+            return;
+        }
+        context.screens().open(new ItemSearchView(building, context.theme(), context.translations()));
+    }
+
+    void openPool() {
+        if (context == null || building == null || !pool.enabled.get()) {
+            return;
+        }
+        context.screens().open(new HotbarPoolView(building, context.theme(), context.translations(), pool, this::refreshMarks));
+    }
+
+    // --- gradient points
+
+    private void setPoint(boolean start) {
+        Optional<BlockHit> target = building.target();
+        Translations t = context.translations();
+        if (target.isEmpty()) {
+            context.notifications().warning(t.translate(K + "tool.pool"), t.translate(K + "pool.no_target"));
+            return;
+        }
+        int[] p = {target.get().x(), target.get().y(), target.get().z()};
+        (start ? pool.start : pool.end).set(HotbarPool.text(p));
+        context.notifications().info(t.translate(K + "tool.pool"),
+                t.translate(K + (start ? "pool.start_set" : "pool.end_set"), HotbarPool.text(p)));
+        refreshMarks();
+    }
+
+    /** Outlines the start (green) and end point (red) while the pool is on with a gradient. */
+    void refreshMarks() {
+        if (building == null || context == null) {
+            return;
+        }
+        boolean show = pool.on() && !"off".equals(pool.gradient.get());
+        String want = show ? pool.start.get() + "|" + pool.end.get() : "";
+        if (want.equals(marked)) {
+            return;
+        }
+        marked = want;
+        if (startMark != null) {
+            startMark.unregister();
+            startMark = null;
+        }
+        if (endMark != null) {
+            endMark.unregister();
+            endMark = null;
+        }
+        if (!show) {
+            return;
+        }
+        int[] s = pool.startPoint();
+        int[] e = pool.endPoint();
+        if (s != null) {
+            startMark = building.highlight(s[0], s[1], s[2], START_COLOR);
+        }
+        if (e != null) {
+            endMark = building.highlight(e[0], e[1], e[2], END_COLOR);
+        }
+    }
+
+    // --- every tick
+
     /** Every tick: delays to Lumora, and outside creative mode the switched tools go off. */
     void tick(Building b) {
         if (!b.creative()) {
-            interaction.active = false;
-            replacer.active = false;
+            switchOff();
         }
         fast.apply(b);
+        refreshMarks();
+    }
+
+    private void switchOff() {
+        interaction.active = false;
+        replacer.active = false;
+        tinker.active = false;
+        pool.active = false;
     }
 
     /** The lines of the HUD widget: the tools working right now. */
     List<String> activeTools(Building b, Translations t) {
-        List<String> out = new ArrayList<>(4);
+        List<String> out = new ArrayList<>(6);
         if (!b.creative()) {
             return out;
         }
@@ -108,7 +288,13 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
             out.add(t.translate(K + "tool.interaction"));
         }
         if (replacer.on()) {
-            out.add(t.translate(K + "tool.replacer") + ": " + t.translate(K + "setting.replacer_mode." + replacer.mode.get()));
+            out.add(t.translate(K + "tool.replacer") + ": " + t.translate(S + "replacer_mode." + replacer.mode.get()));
+        }
+        if (tinker.on()) {
+            out.add(t.translate(K + "tool.tinker"));
+        }
+        if (pool.on()) {
+            out.add(t.translate(K + "tool.pool") + ": " + t.translate(S + "pool_gradient." + pool.gradient.get()));
         }
         if (fast.useDelay(true) >= 0) {
             out.add(t.translate(K + "tool.fast_place", fast.placeDelay.get()));
@@ -122,9 +308,12 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
     @Override
     public void onDisable(AddonContext context) {
         if (interaction != null) {
-            interaction.active = false;
-            replacer.active = false;
+            switchOff();
             fast.reset();
+            startMark = null;
+            endMark = null;
+            marked = "";
         }
+        building = null;
     }
 }

@@ -24,6 +24,8 @@ final class FakeBuilding implements Building {
     final List<String> log = new ArrayList<>();
     UseHandler use;
     PickHandler pick;
+    final Map<String, Integer> colors = new java.util.LinkedHashMap<>();
+    final List<int[]> highlights = new ArrayList<>();
 
     FakeBuilding() {
         Arrays.fill(hotbar, ItemSpec.EMPTY);
@@ -122,6 +124,33 @@ final class FakeBuilding implements Building {
     public Registration onUse(UseHandler handler) {
         use = handler;
         return null;
+    }
+
+    @Override
+    public List<String> blockIds() {
+        return new ArrayList<>(colors.keySet());
+    }
+
+    @Override
+    public int averageColor(String blockId) {
+        return colors.getOrDefault(blockId, 0);
+    }
+
+    @Override
+    public Registration highlight(int x, int y, int z, int argb) {
+        int[] box = {x, y, z, argb};
+        highlights.add(box);
+        return new Registration() {
+            @Override
+            public void unregister() {
+                highlights.remove(box);
+            }
+
+            @Override
+            public boolean isActive() {
+                return highlights.contains(box);
+            }
+        };
     }
 
     @Override

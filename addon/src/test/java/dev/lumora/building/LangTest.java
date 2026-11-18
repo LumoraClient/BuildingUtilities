@@ -1,5 +1,6 @@
 package dev.lumora.building;
 
+import dev.lumora.api.config.ButtonSetting;
 import dev.lumora.api.config.ChoiceSetting;
 import dev.lumora.api.config.Setting;
 import dev.lumora.api.config.SettingsGroup;
@@ -21,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Every text the addon shows is in both language files, and both files have the same keys. */
 class LangTest {
+    static final String ID = BuildingUtilitiesAddon.ID;
+
     static Set<String> keys(String lang) throws Exception {
         try (InputStream in = LangTest.class.getResourceAsStream("/assets/building-utilities/lang/" + lang + ".json")) {
             String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -40,25 +43,27 @@ class LangTest {
 
     @Test
     void everySettingHasANameADescriptionAndItsOptions() throws Exception {
-        String p = BuildingUtilitiesAddon.ID + ".setting.";
+        String p = ID + ".setting.";
         SettingsGroup s = new SettingsGroup(p);
         new BuildingUtilitiesAddon().settings(s);
         Set<String> de = keys("de_de");
         List<String> missing = new ArrayList<>();
         for (Setting<?> setting : s.all()) {
-            for (String k : List.of(p + setting.key(), p + setting.key() + ".description")) {
-                if (!de.contains(k)) {
-                    missing.add(k);
-                }
-            }
-            if (setting.sectionKey() != null && !de.contains(setting.sectionKey())) {
-                missing.add(setting.sectionKey());
+            List<String> need = new ArrayList<>(List.of(p + setting.key(), p + setting.key() + ".description"));
+            if (setting.sectionKey() != null) {
+                need.add(setting.sectionKey());
             }
             if (setting instanceof ChoiceSetting c) {
                 for (String o : c.options()) {
-                    if (!de.contains(p + setting.key() + "." + o)) {
-                        missing.add(p + setting.key() + "." + o);
-                    }
+                    need.add(p + setting.key() + "." + o);
+                }
+            }
+            if (setting instanceof ButtonSetting b) {
+                need.add(b.labelKey());
+            }
+            for (String k : need) {
+                if (!de.contains(k)) {
+                    missing.add(k);
                 }
             }
         }
@@ -69,25 +74,50 @@ class LangTest {
     void everyKeyUsedInTheCodeExists() throws Exception {
         Set<String> de = keys("de_de");
         List<String> missing = new ArrayList<>();
-        Pattern used = Pattern.compile("K \\+ \"([a-z_.]+)\"");
+        Pattern prefix = Pattern.compile("static final String ([KS]) = BuildingUtilitiesAddon\\.ID \\+ \"([a-z_.]*)\";"
+                + "|static final String ([KS]) = ID \\+ \"([a-z_.]*)\";");
+        Pattern used = Pattern.compile("\\b([KS]) \\+ \"([a-z0-9_.]+)\"");
         try (var files = Files.walk(Path.of("src/main/java"))) {
             for (Path f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
-                Matcher m = used.matcher(Files.readString(f));
+                String src = Files.readString(f);
+                java.util.Map<String, String> prefixes = new java.util.HashMap<>();
+                Matcher pm = prefix.matcher(src);
+                while (pm.find()) {
+                    String name = pm.group(1) != null ? pm.group(1) : pm.group(3);
+                    String suffix = pm.group(1) != null ? pm.group(2) : pm.group(4);
+                    prefixes.put(name, ID + suffix);
+                }
+                Matcher m = used.matcher(src);
                 while (m.find()) {
-                    String suffix = m.group(1);
-                    if (suffix.endsWith(".")) {
-                        continue; // a prefix completed at runtime (tool., state., …), checked below
+                    String base = prefixes.get(m.group(1));
+                    if (base == null || m.group(2).endsWith(".")) {
+                        continue; // completed at runtime, checked below
                     }
-                    String full = f.getFileName().toString().equals("BuildingUtilitiesAddon.java")
-                            ? BuildingUtilitiesAddon.ID + "." + suffix : BuildingUtilitiesAddon.ID + ".setting." + suffix;
-                    if (!de.contains(full)) {
-                        missing.add(full);
+                    if (!de.contains(base + m.group(2))) {
+                        missing.add(f.getFileName() + ": " + base + m.group(2));
                     }
                 }
             }
         }
-        for (String k : List.of("tool.interaction", "tool.replacer", "state.on", "state.off", "state.disabled", "state.creative_only")) {
-            if (!de.contains(BuildingUtilitiesAddon.ID + "." + k)) {
+        List<String> runtime = new ArrayList<>();
+        for (String tool : List.of("interaction", "replacer", "tinker", "pool", "search")) {
+            runtime.add(ID + ".tool." + tool);
+        }
+        for (String key : List.of("interaction", "replacer", "tinker", "pool", "pool_start", "pool_end")) {
+            runtime.add(ID + ".key." + key);
+        }
+        for (String s : List.of("on", "off", "disabled", "creative_only")) {
+            runtime.add(ID + ".state." + s);
+        }
+        for (String c : ColorPickerView.CATEGORIES) {
+            runtime.add(ID + ".color.cat." + c);
+        }
+        for (String g : List.of("off", "1d", "2d", "3d")) {
+            runtime.add(ID + ".pool.gradient." + g);
+            runtime.add(ID + ".setting.pool_gradient." + g);
+        }
+        for (String k : runtime) {
+            if (!de.contains(k)) {
                 missing.add(k);
             }
         }
