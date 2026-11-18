@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "building-utilities",
+  "name": "BuildingUtilities",
+  "version": "${version}",
+  "description": "Bauwerkzeuge für den Kreativmodus: Interaction Control, Block Picker, Fast Place/Break und Block Replacer",
+  "authors": ["JarDateien"],
+  "api": "1.10.0",
+  "minecraft": ["26.*"],
+  "entrypoint": "dev.lumora.building.BuildingUtilitiesAddon",
+  "depends": { "lumora": ">=1.10.0" },
+  "permissions": ["building", "keybinds", "hud", "notifications", "game"]
+}

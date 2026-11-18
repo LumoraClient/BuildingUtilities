@@ -1,0 +1,132 @@
+package dev.lumora.building;
+
+import dev.lumora.api.Registration;
+import dev.lumora.api.building.BlockHit;
+import dev.lumora.api.building.BlockInfo;
+import dev.lumora.api.building.Building;
+import dev.lumora.api.building.ItemSpec;
+import dev.lumora.api.building.PickHandler;
+import dev.lumora.api.building.UseHandler;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/** A creative player with a hotbar; every action is written to {@link #log}. */
+final class FakeBuilding implements Building {
+    boolean creative = true;
+    final ItemSpec[] hotbar = new ItemSpec[9];
+    int selected;
+    int useDelay = -1;
+    int breakDelay = -1;
+    final List<String> log = new ArrayList<>();
+    UseHandler use;
+    PickHandler pick;
+
+    FakeBuilding() {
+        Arrays.fill(hotbar, ItemSpec.EMPTY);
+    }
+
+    static BlockInfo block(String id, boolean interactive, boolean container) {
+        return new BlockInfo(id, Map.of(), Map.of(), interactive, container);
+    }
+
+    static BlockHit hit(BlockInfo block) {
+        return new BlockHit(3, 64, 5, "up", 3.5, 65, 5.5, block);
+    }
+
+    @Override
+    public boolean available() {
+        return true;
+    }
+
+    @Override
+    public boolean creative() {
+        return creative;
+    }
+
+    @Override
+    public Optional<BlockHit> target() {
+        return Optional.empty();
+    }
+
+    @Override
+    public BlockInfo block(int x, int y, int z) {
+        return BlockInfo.AIR;
+    }
+
+    @Override
+    public int selectedSlot() {
+        return selected;
+    }
+
+    @Override
+    public void selectHotbar(int slot) {
+        selected = slot;
+        log.add("select " + slot);
+    }
+
+    @Override
+    public ItemSpec hotbar(int slot) {
+        return hotbar[slot];
+    }
+
+    @Override
+    public ItemSpec mainHand() {
+        return hotbar[selected];
+    }
+
+    @Override
+    public boolean setCreativeSlot(int slot, ItemSpec item) {
+        if (!creative) {
+            return false;
+        }
+        hotbar[slot] = item;
+        log.add("slot " + slot + " " + (item.isEmpty() ? "empty" : item.id()));
+        return true;
+    }
+
+    @Override
+    public ItemSpec pick(BlockHit hit, boolean withState) {
+        ItemSpec s = ItemSpec.ofBlock(hit.block().id());
+        return withState ? s.withBlockState(hit.block().properties()) : s;
+    }
+
+    @Override
+    public boolean breakBlock(BlockHit hit) {
+        log.add("break " + hit.block().id());
+        return creative;
+    }
+
+    @Override
+    public boolean place(BlockHit hit) {
+        log.add("place " + hotbar[selected].id());
+        return creative;
+    }
+
+    @Override
+    public void setUseDelay(int ticks) {
+        useDelay = ticks;
+        log.add("useDelay " + ticks);
+    }
+
+    @Override
+    public void setBreakDelay(int ticks) {
+        breakDelay = ticks;
+        log.add("breakDelay " + ticks);
+    }
+
+    @Override
+    public Registration onUse(UseHandler handler) {
+        use = handler;
+        return null;
+    }
+
+    @Override
+    public Registration onPick(PickHandler handler) {
+        pick = handler;
+        return null;
+    }
+}
