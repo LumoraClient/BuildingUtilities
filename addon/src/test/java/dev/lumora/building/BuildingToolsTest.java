@@ -151,9 +151,10 @@ class BuildingToolsTest {
         BlockInfo stairs = new BlockInfo("minecraft:stone_stairs", Map.of("facing", "east", "half", "top", "waterlogged", "true"),
                 Map.of("facing", List.of("north", "east", "south", "west"), "half", List.of("top", "bottom"),
                         "waterlogged", List.of("true", "false")), false, false);
-        ItemSpec with = r.replacement(FakeBuilding.hit(stairs), diorite, b.items::contains);
+        BlockHit side = new BlockHit(3, 64, 5, "north", 3.5, 64.5, 5.0, stairs);
+        ItemSpec with = r.replacement(side, diorite, b.items::contains);
         assertEquals("minecraft:diorite_stairs", with.id());
-        assertEquals(Map.of("facing", "east", "half", "top"), with.blockState(), "rotation and half stay, no water");
+        assertEquals(Map.of("facing", "east", "half", "top"), with.blockState(), "from the side: rotation and half stay, no water");
         assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, FakeBuilding.hit(FakeBuilding.block("minecraft:cobblestone_wall", false, false)), diorite));
         assertEquals(List.of("slot 0 minecraft:diorite_wall", "break minecraft:cobblestone_wall", "place minecraft:diorite_wall",
                 "slot 0 minecraft:diorite"), b.log);
@@ -166,6 +167,42 @@ class BuildingToolsTest {
                 "no shape: becomes the held block");
         assertEquals(List.of("break minecraft:dirt", "place minecraft:diorite"), b.log);
         assertNull(r.replacement(FakeBuilding.hit(DIRT), STICK, b.items::contains), "no block in the hand: placed as usual");
+    }
+
+    @Test
+    void stairsFollowTheFaceYouLookAt() {
+        BlockReplacer r = addon.replacer;
+        ItemSpec stairs = ItemSpec.ofBlock("minecraft:oak_stairs");
+        BlockInfo stone = FakeBuilding.block("minecraft:stone", false, false);
+        BlockHit top = new BlockHit(3, 64, 5, "up", 3.5, 65, 5.5, stone);
+        BlockHit bottom = new BlockHit(3, 64, 5, "down", 3.5, 64, 5.5, stone);
+        BlockHit side = new BlockHit(3, 64, 5, "east", 4, 64.5, 5.5, stone);
+        // DEFAULT
+        assertEquals(Map.of("half", "bottom"), r.replacement(top, stairs, id -> true).blockState(), "top: upright");
+        assertEquals(Map.of("half", "top"), r.replacement(bottom, stairs, id -> true).blockState(), "underside: upside down");
+        assertEquals(stairs, r.replacement(side, stairs, id -> true), "sides: as Minecraft places it");
+        ItemSpec dirt = ItemSpec.ofBlock("minecraft:dirt");
+        assertEquals(dirt, r.replacement(top, dirt, id -> true), "other blocks unchanged");
+        BlockInfo upsideDown = new BlockInfo("minecraft:oak_stairs", Map.of("facing", "north", "half", "top"),
+                Map.of("facing", List.of("north", "south"), "half", List.of("top", "bottom")), false, false);
+        BlockInfo upright = new BlockInfo("minecraft:oak_stairs", Map.of("facing", "north", "half", "bottom"),
+                Map.of("facing", List.of("north", "south"), "half", List.of("top", "bottom")), false, false);
+        assertEquals("bottom", r.replacement(new BlockHit(3, 64, 5, "up", 3.5, 65, 5.5, upsideDown), stairs, id -> true)
+                .blockState().get("half"), "the same stair upside down is turned over");
+        assertTrue(r.replacement(new BlockHit(3, 64, 5, "up", 3.5, 65, 5.5, upright), stairs, id -> true).isEmpty(),
+                "already upright: nothing happens");
+        // REPLACE keeps the rotation; with stairs in the hand the face decides the half
+        r.mode.decode("replace");
+        BlockInfo stoneStairs = new BlockInfo("minecraft:stone_stairs", Map.of("facing", "east", "half", "top"),
+                Map.of("facing", List.of("north", "east", "south", "west"), "half", List.of("top", "bottom")), false, false);
+        BlockHit onTop = new BlockHit(3, 64, 5, "up", 3.5, 65, 5.5, stoneStairs);
+        Set<String> items = Set.of("minecraft:stone_stairs", "minecraft:oak_stairs");
+        assertTrue(r.replacement(onTop, STONE, items::contains).isEmpty(), "stone on stone stairs: already stone");
+        ItemSpec swapped = r.replacement(onTop, stairs, items::contains);
+        assertEquals("minecraft:oak_stairs", swapped.id());
+        assertEquals(Map.of("facing", "east", "half", "bottom"), swapped.blockState(), "stairs in the hand: upright on top");
+        swapped = r.replacement(onTop, ItemSpec.ofBlock("minecraft:oak_planks"), items::contains);
+        assertEquals(Map.of("facing", "east", "half", "top"), swapped.blockState(), "planks in the hand: the half stays");
     }
 
     @Test

@@ -3,7 +3,7 @@
   "id": "building-utilities",
   "name": "BuildingUtilities",
   "version": "${version}",
-  "description": "Bauwerkzeuge für den Kreativmodus: Interaction Control, Block Picker, Fast Place/Break, Block Replacer, NoClip, Tinker, Color Picker, Hotbar-Pool und Item-Suche",
+  "description": "Bauwerkzeuge für den Kreativmodus: Interaction Control, Block Picker, Fast Place/Break, Block Replacer, NoClip, Color Picker, Hotbar-Pool und Item-Suche",
   "authors": ["JarDateien"],
   "api": "1.12.0",
   "minecraft": ["26.*"],

@@ -1,7 +1,6 @@
 package dev.lumora.building;
 
 import dev.lumora.api.building.BlockHit;
-import dev.lumora.api.building.BlockInfo;
 import dev.lumora.api.building.ItemSpec;
 import dev.lumora.api.building.UseHandler;
 import dev.lumora.api.config.SettingsGroup;
@@ -9,7 +8,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -18,18 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Stage 2: Tinker, Hotbar Pool with gradient, Color Picker, putting items into the hotbar. */
+/** Stage 2: Hotbar Pool with gradient, Color Picker, putting items into the hotbar. */
 class Stage2Test {
     static final ItemSpec RED = ItemSpec.ofBlock("minecraft:red_wool");
     static final ItemSpec ORANGE = ItemSpec.ofBlock("minecraft:orange_wool");
     static final ItemSpec YELLOW = ItemSpec.ofBlock("minecraft:yellow_wool");
-    static final BlockInfo DOOR = new BlockInfo("minecraft:oak_door",
-            Map.of("facing", "north", "half", "lower", "open", "false", "hinge", "left", "powered", "false"),
-            Map.of("facing", List.of("north", "south", "west", "east"), "half", List.of("upper", "lower"),
-                    "open", List.of("true", "false"), "hinge", List.of("left", "right"), "powered", List.of("true", "false")),
-            true, false);
-    static final BlockInfo STAIRS = new BlockInfo("minecraft:oak_stairs", Map.of("facing", "north", "half", "bottom"),
-            Map.of("facing", List.of("north", "south", "west", "east"), "half", List.of("top", "bottom")), false, false);
 
     BuildingUtilitiesAddon addon;
     FakeBuilding b;
@@ -39,41 +30,6 @@ class Stage2Test {
         addon = new BuildingUtilitiesAddon();
         addon.settings(new SettingsGroup("test."));
         b = new FakeBuilding();
-    }
-
-    // --- Tinker
-
-    @Test
-    void tinkerOffersTheStatesButNotTheOtherHalf() {
-        assertEquals(List.of("facing", "hinge", "open", "powered"), List.copyOf(Tinker.editable(DOOR).keySet()));
-        assertEquals(List.of("facing", "half"), List.copyOf(Tinker.editable(STAIRS).keySet()), "stairs top/bottom is a real state");
-        assertEquals("south", Tinker.cycle(List.of("north", "south", "west", "east"), "north", 1));
-        assertEquals("east", Tinker.cycle(List.of("north", "south", "west", "east"), "north", -1));
-    }
-
-    @Test
-    void tinkerOpensOnlyWithAnEmptyHandInCreativeWhileOn() {
-        BlockHit hit = FakeBuilding.hit(STAIRS);
-        assertFalse(addon.tinker.opens(hit, ItemSpec.EMPTY, true), "off until the key");
-        addon.tinker.toggle();
-        assertTrue(addon.tinker.opens(hit, ItemSpec.EMPTY, true));
-        assertFalse(addon.tinker.opens(hit, RED, true), "the hand must be empty");
-        assertFalse(addon.tinker.opens(hit, ItemSpec.EMPTY, false));
-        assertEquals(UseHandler.Decision.CANCEL, addon.onUse(b, hit, ItemSpec.EMPTY), "the click opens the window instead");
-    }
-
-    @Test
-    void tinkerReplacesTheBlockWithTheNewStatesAndEmptiesTheHandAgain() {
-        BlockHit hit = FakeBuilding.hit(STAIRS);
-        assertTrue(Tinker.apply(b, hit, Map.of("facing", "east", "half", "top")));
-        assertEquals(List.of("slot 0 minecraft:oak_stairs", "break minecraft:oak_stairs", "place minecraft:oak_stairs", "slot 0 empty"), b.log);
-        b.log.clear();
-        assertTrue(Tinker.apply(b, hit, STAIRS.properties()), "nothing changed: nothing to do");
-        assertTrue(b.log.isEmpty());
-        BlockInfo chest = new BlockInfo("minecraft:chest", Map.of("facing", "north"), Map.of("facing", List.of("north", "south")), true, true);
-        assertFalse(Tinker.apply(b, FakeBuilding.hit(chest), Map.of("facing", "south")), "contents are locked");
-        b.creative = false;
-        assertFalse(Tinker.apply(b, hit, Map.of("facing", "east", "half", "top")));
     }
 
     // --- Hotbar Pool

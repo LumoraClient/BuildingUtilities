@@ -21,8 +21,8 @@ import java.util.Random;
 
 /**
  * BuildingUtilities: building tools for creative mode on the Lumora API 1.12 (Minecraft 26.1 and newer): Interaction
- * Control, Block Picker, Fast Place / Fast Break, Block Replacer, NoClip, Tinker, Color Picker, Hotbar Pool and Item
- * search. Everything is a normal game action a player in creative mode could also do by hand; no commands. Leaving
+ * Control, Block Picker, Fast Place / Fast Break, Block Replacer, NoClip, Color Picker, Hotbar Pool and Item search.
+ * Everything is a normal game action a player in creative mode could also do by hand; no commands. Leaving
  * creative mode switches the tools off, except the Hotbar Pool, which only picks the hotbar slot like the number keys.
  */
 public final class BuildingUtilitiesAddon implements LumoraAddon {
@@ -37,7 +37,6 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
     FastClick fast;
     BlockReplacer replacer;
     NoClip noClip;
-    Tinker tinker;
     ColorPicker color;
     HotbarPool pool;
     BooleanSetting search;
@@ -59,7 +58,6 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         fast = new FastClick(s);
         replacer = new BlockReplacer(s);
         noClip = new NoClip(s);
-        tinker = new Tinker(s);
         color = new ColorPicker(s);
         s.button("color_open", this::openColorPicker).requires(color.enabled).description(S + "color_open.description");
         pool = new HotbarPool(s, new Random());
@@ -93,7 +91,6 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
                 say("fast_break", fast.toggleBreak());
             }
         });
-        key("tinker", Keys.UNBOUND, tinker.enabled, () -> say("tinker", tinker.toggle()));
         key("pool", Keys.UNBOUND, pool.enabled, () -> {
             say("pool", pool.toggle());
             refreshMarks();
@@ -119,11 +116,13 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
     /** One HUD element per tool, stacked on the right; each shows only while its tool works. */
     private void registerWidgets(Building b, Translations t) {
         var style = context.theme().widgetStyle();
-        List<String> ids = List.of("interaction", "replacer", "noclip", "tinker", "pool", "fast_place", "fast_break");
+        List<String> ids = List.of("interaction", "replacer", "noclip", "pool", "fast_place", "fast_break");
+        // starting rows on the right; row 3 stays free so the elements keep the places they had in 1.2.0
+        int[] rows = {0, 1, 2, 4, 5, 6};
         for (int i = 0; i < ids.size(); i++) {
             String id = ids.get(i);
             context.widgets().register(new ToolWidget(id, style, () -> t.translate(K + "tool." + id),
-                    () -> toolValue(b, t, id), () -> previewValue(t, id), 0.30f + i * 0.045f));
+                    () -> toolValue(b, t, id), () -> previewValue(t, id), 0.30f + rows[i] * 0.045f));
         }
     }
 
@@ -134,7 +133,6 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
             case "interaction" -> creative && interaction.on() ? t.translate(K + "state.on") : "";
             case "replacer" -> creative && replacer.on() ? t.translate(S + "replacer_mode." + replacer.mode.get()) : "";
             case "noclip" -> creative && noClip.on() ? t.translate(K + "state.on") : "";
-            case "tinker" -> creative && tinker.on() ? t.translate(K + "state.on") : "";
             case "pool" -> pool.on() ? t.translate(S + "pool_gradient." + pool.gradient.get()) : "";
             case "fast_place" -> fast.useDelay(creative) >= 0 ? t.translate(K + "tool.ticks", fast.placeDelay.get()) : "";
             case "fast_break" -> fast.breakDelay(creative) >= 0 ? t.translate(K + "tool.ticks", fast.breakDelay.get()) : "";
@@ -180,15 +178,9 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         return true;
     }
 
-    /** One right-click on a block: Tinker, then the hotbar pool picks the slot, then Replacer, then Interaction Control. */
+    /** One right-click on a block: the hotbar pool picks the slot, then Replacer, then Interaction Control. */
     UseHandler.Decision onUse(Building b, BlockHit hit, ItemSpec held) {
         boolean creative = b.creative();
-        if (tinker.opens(hit, held, creative)) {
-            if (context != null) {
-                context.screens().open(new TinkerView(b, context.theme(), context.translations(), hit, this::closeView));
-            }
-            return UseHandler.Decision.CANCEL;
-        }
         ItemSpec item = held;
         if (pool.on()) {
             ItemSpec[] bar = new ItemSpec[HotbarPool.SLOTS];
@@ -203,12 +195,6 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         }
         UseHandler.Decision d = replacer.onUse(b, hit, item);
         return d != UseHandler.Decision.NORMAL ? d : interaction.decide(hit, item, creative);
-    }
-
-    private void closeView() {
-        if (context != null) {
-            context.screens().back();
-        }
     }
 
     // --- windows
@@ -335,7 +321,6 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
     private void switchOff(Building b) {
         interaction.active = false;
         replacer.active = false;
-        tinker.active = false;
         noClip.off(b);
     }
 

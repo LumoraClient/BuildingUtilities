@@ -24,6 +24,9 @@ import java.util.function.Predicate;
  *     wall, diorite slab + stone = stone slab), with its rotation and other block states. If that shape does not exist
  *     in the material, it becomes the block in the hand.</li>
  * </ul>
+ * With stairs in the hand they follow the face you look at: on the top of a block they become upright (bottom half),
+ * on the underside upside down (top half); on the sides, and with other blocks in the hand, REPLACE keeps the half
+ * of the old block.
  * In both modes nothing happens when the block already is what it would become. Replacing is breaking the block and
  * placing the new one in its place, the same two actions a player in creative mode would do. Blocks with contents
  * (chests …) are protected unless that is switched off. Creative mode only.
@@ -147,17 +150,39 @@ final class BlockReplacer {
         if (held.isEmpty() || !held.block()) {
             return null;
         }
-        String target = hit.block().id();
-        if (held.id().equals(target)) {
-            return NOTHING;
-        }
+        ItemSpec with = held;
         if ("replace".equals(mode.get())) {
-            String shaped = swap(target, held.id(), exists);
+            String shaped = swap(hit.block().id(), held.id(), exists);
             if (shaped != null) {
-                return shaped.equals(target) ? NOTHING : ItemSpec.ofBlock(shaped).withBlockState(keptState(hit));
+                with = ItemSpec.ofBlock(shaped).withBlockState(keptState(hit));
             }
         }
-        return held;
+        String half = held.id().endsWith("_stairs") ? stairHalf(hit, with.id()) : null;
+        if (with.id().equals(hit.block().id()) && (half == null || half.equals(hit.block().properties().get("half")))) {
+            return NOTHING;
+        }
+        return half == null ? with : withHalf(with, half);
+    }
+
+    /**
+     * Stairs follow the face you look at: the top of a block gives an upright stair ({@code half=bottom}), the
+     * underside an upside-down one ({@code half=top}); null for the sides and for other blocks.
+     */
+    static String stairHalf(BlockHit hit, String id) {
+        if (!id.endsWith("_stairs")) {
+            return null;
+        }
+        return switch (hit.face()) {
+            case "up" -> "bottom";
+            case "down" -> "top";
+            default -> null;
+        };
+    }
+
+    static ItemSpec withHalf(ItemSpec item, String half) {
+        Map<String, String> state = new LinkedHashMap<>(item.blockState());
+        state.put("half", half);
+        return item.withBlockState(state);
     }
 
     /** The block states that carry over to the new block: all but the other half of two-part blocks and water. */

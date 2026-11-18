@@ -100,10 +100,10 @@ class LangTest {
             }
         }
         List<String> runtime = new ArrayList<>();
-        for (String tool : List.of("interaction", "replacer", "tinker", "pool", "search")) {
+        for (String tool : List.of("interaction", "replacer", "pool", "search")) {
             runtime.add(ID + ".tool." + tool);
         }
-        for (String key : List.of("interaction", "replacer", "tinker", "pool", "pool_start", "pool_end")) {
+        for (String key : List.of("interaction", "replacer", "pool", "pool_start", "pool_end")) {
             runtime.add(ID + ".key." + key);
         }
         for (String s : List.of("on", "off", "disabled", "creative_only")) {
