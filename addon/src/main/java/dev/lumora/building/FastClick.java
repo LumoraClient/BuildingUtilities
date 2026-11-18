@@ -27,6 +27,18 @@ final class FastClick {
         breakDelay = s.slider("break_delay", 1, 0, 5).unit(" t").requires(breaking).description(K + "break_delay.description");
     }
 
+    /** The key: Fast Place on or off; returns the new state. */
+    boolean togglePlace() {
+        place.set(!place.get());
+        return place.get();
+    }
+
+    /** The key: Fast Break on or off; returns the new state. */
+    boolean toggleBreak() {
+        breaking.set(!breaking.get());
+        return breaking.get();
+    }
+
     /** The wanted right-click delay, -1 = Minecraft's own. */
     int useDelay(boolean creative) {
         return creative && place.get() ? placeDelay.get() : -1;

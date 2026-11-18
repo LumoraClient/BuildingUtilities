@@ -12,16 +12,21 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * The Color Picker window: the colour (preview, R/G/B sliders, H/S/V, hex), the tolerance, filter buttons
- * (all / concrete / wool / terracotta / other) and the similar blocks as icons; a click puts a block into the hotbar.
+ * The Color Picker window: the colour (preview, R/G/B sliders, H/S/V, hex), the tolerance, filter buttons (all /
+ * concrete / wool / terracotta / other and F / S / O / T: full cube, solid, opaque, same texture), the similar blocks
+ * as icons (a click puts a block into the hotbar) and the hotbar below: a click on a hotbar item puts it into the
+ * item slot next to the preview and picks its colour.
  */
 final class ColorPickerView implements AddonView {
     static final String K = BuildingUtilitiesAddon.ID + ".color.";
     static final String[] CATEGORIES = {"all", "concrete", "wool", "terracotta", "other"};
+    static final String[] FILTER_NAMES = {"full", "solid", "opaque", "texture"};
     static final int W = 360;
-    static final int H = 236;
+    static final int H = 266;
     static final int CELL = 20;
     static final int COLS = 8;
+    /** Width of one hotbar cell in the bottom row. */
+    static final int BAR = 19;
 
     private final Building b;
     private final Theme t;
@@ -31,6 +36,8 @@ final class ColorPickerView implements AddonView {
     private final int targetColor;
     private int rgb;
     private String category = "all";
+    /** The item whose colour is picked (item slot), null for none. */
+    private ItemSpec picked;
     private int scroll;
     private int drag = -1;
     private String message = "";
@@ -39,6 +46,7 @@ final class ColorPickerView implements AddonView {
     private String matchesCategory = "";
     private int matchesTolerance = -1;
     private boolean matchesTranslucent;
+    private int matchesFilters = -1;
     private int x;
     private int y;
 
@@ -54,13 +62,15 @@ final class ColorPickerView implements AddonView {
     }
 
     private List<ColorPicker.Match> matches() {
+        int filters = picker.filterBits();
         if (matchesFor != rgb || !matchesCategory.equals(category) || matchesTolerance != picker.tolerance.get()
-                || matchesTranslucent != picker.translucent.get()) {
-            matches = picker.similar(picker.colors(b), rgb, category, picker.tolerance.get(), picker.translucent.get());
+                || matchesTranslucent != picker.translucent.get() || matchesFilters != filters) {
+            matches = picker.similar(picker.colors(b), rgb, category, picker.tolerance.get(), picker.translucent.get(), filters);
             matchesFor = rgb;
             matchesCategory = category;
             matchesTolerance = picker.tolerance.get();
             matchesTranslucent = picker.translucent.get();
+            matchesFilters = filters;
             scroll = 0;
         }
         return matches;
@@ -87,6 +97,32 @@ final class ColorPickerView implements AddonView {
         return (H - 56 - 12) / CELL;
     }
 
+    // --- places of the controls
+
+    private boolean inPipette(double mx, double my) {
+        return UiKit.inside(mx, my, x + 104, y + 56, 50, 16);
+    }
+
+    private boolean inSlot(double mx, double my) {
+        return UiKit.inside(mx, my, x + 158, y + 55, 18, 18);
+    }
+
+    private int filterX(int i) {
+        return x + 10 + i * 22;
+    }
+
+    private int filterY() {
+        return y + 218;
+    }
+
+    private int barY() {
+        return y + H - 26;
+    }
+
+    private int barX(int slot) {
+        return x + 10 + slot * BAR;
+    }
+
     @Override
     public void render(HudGraphics g, int width, int height, int mx, int my) {
         x = (width - W) / 2;
@@ -101,10 +137,20 @@ final class ColorPickerView implements AddonView {
         float[] hsv = Ui.hsv(rgb);
         g.text(tr.translate(K + "hex", Ui.hex(rgb)), x + 104, y + 30, t.text(), false);
         g.text(String.format("H %.1f  S %.1f  V %.1f", hsv[0], hsv[1], hsv[2]), x + 104, y + 44, t.muted(), false);
-        boolean hoverPipette = UiKit.inside(mx, my, x + 104, y + 56, 70, 16);
-        UiKit.secondaryButton(g, t, x + 104, y + 56, 70, 16, tr.translate(K + "target"), hoverPipette);
+        boolean hoverPipette = inPipette(mx, my);
+        UiKit.secondaryButton(g, t, x + 104, y + 56, 50, 16, tr.translate(K + "target"), hoverPipette);
         if (hoverPipette) {
             tip = tr.translate(K + "target.tip");
+        }
+        // item slot: the colour of this item
+        boolean hoverSlot = inSlot(mx, my);
+        g.fill(x + 158, y + 55, x + 176, y + 73, hoverSlot ? UiKit.alpha(t.accent(), 0x80) : UiKit.alpha(t.surface2(), 0xE0));
+        g.outline(x + 158, y + 55, 18, 18, UiKit.alpha(t.accent(), picked == null ? 0x60 : 0xFF));
+        if (picked != null) {
+            g.item(picked, x + 159, y + 56);
+        }
+        if (hoverSlot) {
+            tip = picked == null ? tr.translate(K + "slot.tip") : tr.translate(K + "slot.clear", picked.name());
         }
         String[] names = {"R", "G", "B"};
         for (int i = 0; i < 3; i++) {
@@ -121,7 +167,7 @@ final class ColorPickerView implements AddonView {
         if (hoverTol) {
             tip = tr.translate(K + "tolerance.tip");
         }
-        // filter buttons
+        // category buttons
         for (int i = 0; i < CATEGORIES.length; i++) {
             int bx = x + 10 + (i % 3) * 56;
             int byy = y + 172 + (i / 3) * 22;
@@ -131,6 +177,39 @@ final class ColorPickerView implements AddonView {
                 UiKit.button(g, t, bx, byy, 54, 18, tr.translate(K + "cat." + CATEGORIES[i]), hover, true);
             } else {
                 UiKit.secondaryButton(g, t, bx, byy, 54, 18, tr.translate(K + "cat." + CATEGORIES[i]), hover);
+            }
+        }
+        // F / S / O / T filters
+        int bits = picker.filterBits();
+        for (int i = 0; i < FILTER_NAMES.length; i++) {
+            boolean on = (bits & ColorPicker.bit(i)) != 0;
+            boolean hover = UiKit.inside(mx, my, filterX(i), filterY(), 18, 18);
+            String letter = tr.translate(K + "filter." + FILTER_NAMES[i] + ".short");
+            if (on) {
+                UiKit.button(g, t, filterX(i), filterY(), 18, 18, letter, hover, true);
+            } else {
+                UiKit.secondaryButton(g, t, filterX(i), filterY(), 18, 18, letter, hover);
+            }
+            if (hover) {
+                tip = tr.translate(K + "filter." + FILTER_NAMES[i]);
+            }
+        }
+        // hotbar: a click picks the colour of the item
+        int selectedSlot = b.selectedSlot();
+        for (int slot = 0; slot < 9; slot++) {
+            int cx = barX(slot);
+            boolean hover = UiKit.inside(mx, my, cx, barY(), BAR, BAR);
+            int bg = hover ? UiKit.alpha(t.accent(), 0x80) : UiKit.alpha(t.surface2(), 0xC0);
+            g.fill(cx, barY(), cx + BAR - 1, barY() + BAR - 1, bg);
+            if (slot == selectedSlot) {
+                g.outline(cx, barY(), BAR - 1, BAR - 1, t.accent());
+            }
+            ItemSpec item = b.hotbar(slot);
+            if (!item.isEmpty()) {
+                g.item(item, cx + 1, barY() + 1);
+                if (hover) {
+                    tip = tr.translate(K + "bar.tip", item.name());
+                }
             }
         }
         // similar blocks
@@ -178,13 +257,32 @@ final class ColorPickerView implements AddonView {
         return false;
     }
 
+    /** Puts an item into the item slot and takes its colour; false if the item has no known colour. */
+    boolean pickItem(ItemSpec item) {
+        int c = b.itemColor(item.id());
+        if (c == 0) {
+            return false;
+        }
+        picked = item;
+        rgb = c & 0xFFFFFF;
+        return true;
+    }
+
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (slide(mx, my, true)) {
             return true;
         }
-        if (UiKit.inside(mx, my, x + 104, y + 56, 70, 16)) {
+        if (inPipette(mx, my)) {
+            picked = null;
             rgb = targetColor;
+            return true;
+        }
+        if (inSlot(mx, my)) {
+            if (picked != null) {
+                picked = null;
+                rgb = targetColor;
+            }
             return true;
         }
         for (int i = 0; i < CATEGORIES.length; i++) {
@@ -192,6 +290,21 @@ final class ColorPickerView implements AddonView {
             int byy = y + 172 + (i / 3) * 22;
             if (UiKit.inside(mx, my, bx, byy, 54, 18)) {
                 category = CATEGORIES[i];
+                return true;
+            }
+        }
+        for (int i = 0; i < FILTER_NAMES.length; i++) {
+            if (UiKit.inside(mx, my, filterX(i), filterY(), 18, 18)) {
+                picker.toggleFilter(i);
+                return true;
+            }
+        }
+        for (int slot = 0; slot < 9; slot++) {
+            if (UiKit.inside(mx, my, barX(slot), barY(), BAR, BAR)) {
+                ItemSpec item = b.hotbar(slot);
+                if (!item.isEmpty()) {
+                    message = pickItem(item) ? "" : tr.translate(K + "no_color");
+                }
                 return true;
             }
         }

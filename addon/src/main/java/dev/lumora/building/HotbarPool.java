@@ -35,7 +35,7 @@ final class HotbarPool {
     final ChoiceSetting gradient;
     final TextSetting start;
     final TextSetting end;
-    /** Switched on with the key; off again outside creative mode. */
+    /** Switched on with the key; works in every game mode (it only selects the hotbar slot). */
     boolean active;
     private final Random random;
 

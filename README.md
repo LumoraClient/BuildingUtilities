@@ -1,11 +1,12 @@
 # BuildingUtilities für Lumora
 
 Bauwerkzeuge für den **Kreativmodus** in **Minecraft 26.1 und neuer**, als Addon für den Lumora Client
-(Lumora API 1.11, ab Lumora 0.3.72).
+(Lumora API 1.12).
 
 Alles ist eine normale Spielaktion, die du im Kreativmodus auch mit Maus, Tastatur und Kreativ-Inventar machen
 könntest; das Addon nimmt dir nur die Handgriffe ab. Es nutzt keine Befehle, braucht keine OP-Rechte und kein
-Server-Plugin und umgeht keine Server-Prüfungen. Außerhalb des Kreativmodus schalten sich die Werkzeuge ab.
+Server-Plugin und umgeht keine Server-Prüfungen. Außerhalb des Kreativmodus schalten sich die Werkzeuge ab; nur der
+Hotbar-Pool geht in jedem Spielmodus, weil er nur den Hotbar-Slot wählt.
 
 ## Werkzeuge
 
@@ -13,14 +14,16 @@ Server-Plugin und umgeht keine Server-Prüfungen. Außerhalb des Kreativmodus sc
 |---|---|
 | **Interaction Control** (Taste G) | Ein Rechtsklick auf Türen, Kisten, Hebel, Werkbänke … benutzt sie nicht, sondern setzt den Block in der Hand daneben, wie mit Schleichen. Wahlweise nur für bestimmte Blöcke. |
 | **Block Picker** (mittlere Maustaste) | Nimmt den anvisierten Block in die Hand, auf Wunsch mit Drehung und Variante (Block-States); nutzt einen vorhandenen Hotbar-Slot. |
-| **Fast Place / Fast Break** | Kürzere Wartezeit zwischen zwei gesetzten oder abgebauten Blöcken bei gehaltener Maustaste. |
-| **Block Replacer** (eigene Taste) | DEFAULT: der anvisierte Block wird zum Block in der Hand. REPLACE: Regeln wie `stone > andesite, dirt > grass_block`. Blöcke mit Inhalt sind geschützt. |
+| **Fast Place / Fast Break** (je eine eigene Taste) | Kürzere Wartezeit zwischen zwei gesetzten oder abgebauten Blöcken bei gehaltener Maustaste. |
+| **Block Replacer** (eigene Taste) | DEFAULT: der anvisierte Block wird zum Block in der Hand. REPLACE: der Block behält Form und Drehung und bekommt das Material aus der Hand (Steinmauer + Diorit = Dioritmauer, Dioritstufe + Stein = Steinstufe); gibt es die Form nicht, wird er zum Block in der Hand. Ist der Block schon das, was er werden würde, passiert nichts. Blöcke mit Inhalt sind geschützt. |
+| **Phantom / NoClip** (eigene Taste) | Beim Fliegen durch Blöcke fliegen wie im Zuschauermodus. In der eigenen Welt (Einzelspieler, LAN-Host) lässt Lumora dich durch; auf anderen Servern nur, wenn der Server es zulässt. Setzt er dich zurück, schaltet sich NoClip mit einer Meldung ab. |
 | **Tinker** (eigene Taste, leere Hand) | Wie der Debug-Stick ohne ihn: Rechtsklick öffnet ein Fenster mit den Block-States (Drehung, Hälfte, Verbindungen …); Übernehmen baut den Block ab und setzt ihn neu. Blöcke mit Inhalt sind gesperrt. |
-| **Color Picker** (eigene Taste) | Farbe des anvisierten Blocks (Texturmittel) mit Vorschau, R/G/B, H/S/V und Hex; ähnliche Blöcke nach Toleranz, Filter Concrete/Wool/Terracotta/Andere; Klick legt den Block in die Hotbar. |
+| **Color Picker** (eigene Taste) | Farbe des anvisierten Blocks (Texturmittel) mit Vorschau, R/G/B, H/S/V und Hex; oder die Farbe eines Items: ein Klick auf ein Item der Hotbar unten legt es ins Item-Feld. Ähnliche Blöcke nach Toleranz, Filter Concrete/Wool/Terracotta/Andere und F/S/O/T (volle Blöcke, feste, undurchsichtige, gleiche Textur auf allen Seiten); Klick legt den Block in die Hotbar. |
 | **Hotbar-Pool** (eigene Taste + Fenster) | Jeder gesetzte Block kommt zufällig aus einem Hotbar-Slot, gewichtet pro Slot. Mit Farbverlauf (1D/2D/3D) zwischen Start- und Endpunkt (grün/rot markiert), Übergang mischt die Grenzen. |
 | **Item-Suche** (eigene Taste) | Kreativ-Items nach Name oder ID suchen, „Nur Blöcke“, Klick legt das Item in den gewählten Hotbar-Slot. |
 
-Ein HUD-Widget „Bauwerkzeuge“ zeigt, welche Werkzeuge gerade an sind.
+Für jedes Werkzeug gibt es ein eigenes HUD-Element (z. B. „Block Replacer REPLACE“, „Fast Place 1 t“), das nur
+erscheint, solange das Werkzeug wirkt. Format, Farben, Hintergrund und Größe kommen vom Client (Widget-Design im Hub).
 
 ## Bauen
 
@@ -29,7 +32,7 @@ Ein HUD-Widget „Bauwerkzeuge“ zeigt, welche Werkzeuge gerade an sind.
 ```
 
 Das Addon liegt danach in `addon/build/libs/lumora-building-utilities-<version>.jar`. Zum Installieren in den Ordner
-`addons` der Instanz kopieren oder im Lumora-Hub hinzufügen. Nötig ist ein Lumora Client mit API 1.10.
+`addons` der Instanz kopieren oder im Lumora-Hub hinzufügen. Nötig ist ein Lumora Client mit API 1.12.
 
 `lumora-api/` ist eine Kopie der öffentlichen Lumora API als Quellcode, damit das Projekt ohne externe Repositories
 baut; zur Laufzeit stellt der Client die API bereit.

@@ -153,6 +153,42 @@ final class FakeBuilding implements Building {
         };
     }
 
+    /** Block items the creative inventory has (for the Replacer's shape swap). */
+    final java.util.Set<String> items = new java.util.LinkedHashSet<>();
+    final Map<String, dev.lumora.api.building.BlockTraits> traits = new java.util.HashMap<>();
+    final Map<String, Integer> itemColors = new java.util.HashMap<>();
+    boolean noClip;
+
+    @Override
+    public List<ItemSpec> creativeItems(String search, boolean blocksOnly) {
+        List<ItemSpec> out = new ArrayList<>();
+        for (String id : items) {
+            out.add(ItemSpec.ofBlock(id));
+        }
+        return out;
+    }
+
+    @Override
+    public dev.lumora.api.building.BlockTraits blockTraits(String blockId) {
+        return traits.getOrDefault(blockId, dev.lumora.api.building.BlockTraits.NONE);
+    }
+
+    @Override
+    public int itemColor(String itemId) {
+        return itemColors.getOrDefault(itemId, 0);
+    }
+
+    @Override
+    public void setNoClip(boolean on) {
+        noClip = on;
+        log.add("noclip " + on);
+    }
+
+    @Override
+    public boolean noClip() {
+        return noClip;
+    }
+
     @Override
     public Registration onPick(PickHandler handler) {
         pick = handler;

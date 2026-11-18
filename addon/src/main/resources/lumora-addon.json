@@ -3,11 +3,11 @@
   "id": "building-utilities",
   "name": "BuildingUtilities",
   "version": "${version}",
-  "description": "Bauwerkzeuge für den Kreativmodus: Interaction Control, Block Picker, Fast Place/Break, Block Replacer, Tinker, Color Picker, Hotbar-Pool und Item-Suche",
+  "description": "Bauwerkzeuge für den Kreativmodus: Interaction Control, Block Picker, Fast Place/Break, Block Replacer, NoClip, Tinker, Color Picker, Hotbar-Pool und Item-Suche",
   "authors": ["JarDateien"],
-  "api": "1.11.0",
+  "api": "1.12.0",
   "minecraft": ["26.*"],
   "entrypoint": "dev.lumora.building.BuildingUtilitiesAddon",
-  "depends": { "lumora": ">=1.11.0" },
+  "depends": { "lumora": ">=1.12.0" },
   "permissions": ["building", "keybinds", "hud", "notifications", "game", "screens"]
 }

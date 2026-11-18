@@ -15,16 +15,15 @@ import dev.lumora.api.event.client.WorldLeaveEvent;
 import dev.lumora.api.i18n.Translations;
 import dev.lumora.api.input.Keys;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 
 /**
- * BuildingUtilities: building tools for creative mode on the Lumora API 1.11 (Minecraft 26.1 and newer): Interaction
- * Control, Block Picker, Fast Place / Fast Break, Block Replacer, Tinker, Color Picker, Hotbar Pool and Item search.
- * Everything is a normal game action a player in creative mode could also do by hand; no commands. Leaving creative
- * mode switches the tools off.
+ * BuildingUtilities: building tools for creative mode on the Lumora API 1.12 (Minecraft 26.1 and newer): Interaction
+ * Control, Block Picker, Fast Place / Fast Break, Block Replacer, NoClip, Tinker, Color Picker, Hotbar Pool and Item
+ * search. Everything is a normal game action a player in creative mode could also do by hand; no commands. Leaving
+ * creative mode switches the tools off, except the Hotbar Pool, which only picks the hotbar slot like the number keys.
  */
 public final class BuildingUtilitiesAddon implements LumoraAddon {
     public static final String ID = "building-utilities";
@@ -37,6 +36,7 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
     BlockPicker picker;
     FastClick fast;
     BlockReplacer replacer;
+    NoClip noClip;
     Tinker tinker;
     ColorPicker color;
     HotbarPool pool;
@@ -58,6 +58,7 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         picker = new BlockPicker(s);
         fast = new FastClick(s);
         replacer = new BlockReplacer(s);
+        noClip = new NoClip(s);
         tinker = new Tinker(s);
         color = new ColorPicker(s);
         s.button("color_open", this::openColorPicker).requires(color.enabled).description(S + "color_open.description");
@@ -81,6 +82,17 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         b.onPick(hit -> picker.pick(b, hit));
         key("interaction", Keys.G, interaction.enabled, () -> say("interaction", interaction.toggle()));
         key("replacer", Keys.UNBOUND, replacer.enabled, () -> say("replacer", replacer.toggle()));
+        key("noclip", Keys.UNBOUND, noClip.enabled, () -> say("noclip", noClip.toggle(b)));
+        context.keybinds().register("fast_place", K + "key.fast_place", Keys.UNBOUND, () -> {
+            if (switchable(true, "fast_place")) {
+                say("fast_place", fast.togglePlace());
+            }
+        });
+        context.keybinds().register("fast_break", K + "key.fast_break", Keys.UNBOUND, () -> {
+            if (switchable(true, "fast_break")) {
+                say("fast_break", fast.toggleBreak());
+            }
+        });
         key("tinker", Keys.UNBOUND, tinker.enabled, () -> say("tinker", tinker.toggle()));
         key("pool", Keys.UNBOUND, pool.enabled, () -> {
             say("pool", pool.toggle());
@@ -92,14 +104,55 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         context.keybinds().register("item_search", K + "key.item_search", Keys.UNBOUND, this::openSearch);
         context.keybinds().register("pool_window", K + "key.pool_window", Keys.UNBOUND, this::openPool);
         context.events().subscribe(ClientTickEvent.class, e -> tick(b));
-        context.events().subscribe(WorldLeaveEvent.class, e -> switchOff());
-        context.events().subscribe(ResourcesReloadedEvent.class, e -> color.forget());
-        context.widgets().register(new ToolsWidget(context.theme().widgetStyle(), () -> activeTools(b, t),
-                List.of(t.translate(K + "tool.interaction"), t.translate(K + "tool.replacer") + ": "
-                        + t.translate(S + "replacer_mode.default"))));
+        context.events().subscribe(WorldLeaveEvent.class, e -> {
+            switchOff(b);
+            pool.active = false;
+            replacer.forget();
+        });
+        context.events().subscribe(ResourcesReloadedEvent.class, e -> {
+            color.forget();
+            replacer.forget();
+        });
+        registerWidgets(b, t);
     }
 
-    /** A key that switches a tool: only in creative mode and while its setting is on. */
+    /** One HUD element per tool, stacked on the right; each shows only while its tool works. */
+    private void registerWidgets(Building b, Translations t) {
+        var style = context.theme().widgetStyle();
+        List<String> ids = List.of("interaction", "replacer", "noclip", "tinker", "pool", "fast_place", "fast_break");
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i);
+            context.widgets().register(new ToolWidget(id, style, () -> t.translate(K + "tool." + id),
+                    () -> toolValue(b, t, id), () -> previewValue(t, id), 0.30f + i * 0.045f));
+        }
+    }
+
+    /** What the HUD element of a tool shows next to its name; "" while the tool is off. */
+    String toolValue(Building b, Translations t, String id) {
+        boolean creative = b.creative();
+        return switch (id) {
+            case "interaction" -> creative && interaction.on() ? t.translate(K + "state.on") : "";
+            case "replacer" -> creative && replacer.on() ? t.translate(S + "replacer_mode." + replacer.mode.get()) : "";
+            case "noclip" -> creative && noClip.on() ? t.translate(K + "state.on") : "";
+            case "tinker" -> creative && tinker.on() ? t.translate(K + "state.on") : "";
+            case "pool" -> pool.on() ? t.translate(S + "pool_gradient." + pool.gradient.get()) : "";
+            case "fast_place" -> fast.useDelay(creative) >= 0 ? t.translate(K + "tool.ticks", fast.placeDelay.get()) : "";
+            case "fast_break" -> fast.breakDelay(creative) >= 0 ? t.translate(K + "tool.ticks", fast.breakDelay.get()) : "";
+            default -> "";
+        };
+    }
+
+    private String previewValue(Translations t, String id) {
+        return switch (id) {
+            case "replacer" -> t.translate(S + "replacer_mode.default");
+            case "pool" -> t.translate(S + "pool_gradient.off");
+            case "fast_place" -> t.translate(K + "tool.ticks", fast.placeDelay.get());
+            case "fast_break" -> t.translate(K + "tool.ticks", fast.breakDelay.get());
+            default -> t.translate(K + "state.on");
+        };
+    }
+
+    /** A key that switches a tool: only in creative mode (the pool keys also outside) and while its setting is on. */
     private void key(String id, int defaultKey, BooleanSetting enabled, Runnable action) {
         context.keybinds().register(id, K + "key." + id, defaultKey, () -> {
             if (switchable(enabled.get(), id)) {
@@ -120,7 +173,7 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
             context.notifications().warning(title, t.translate(K + "state.disabled"));
             return false;
         }
-        if (!building.creative()) {
+        if (!tool.startsWith("pool") && !building.creative()) {
             context.notifications().warning(title, t.translate(K + "state.creative_only"));
             return false;
         }
@@ -137,7 +190,7 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
             return UseHandler.Decision.CANCEL;
         }
         ItemSpec item = held;
-        if (pool.on() && creative) {
+        if (pool.on()) {
             ItemSpec[] bar = new ItemSpec[HotbarPool.SLOTS];
             for (int i = 0; i < bar.length; i++) {
                 bar[i] = b.hotbar(i);
@@ -170,7 +223,7 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
         if (target.isPresent() && !target.get().block().isAir()) {
             start = b.averageColor(target.get().block().id());
         } else if (b.mainHand().block()) {
-            start = b.averageColor(b.mainHand().id());
+            start = b.itemColor(b.mainHand().id());
         }
         context.screens().open(new ColorPickerView(b, context.theme(), context.translations(), color, start,
                 item -> giveToHotbar(b, item)));
@@ -262,53 +315,35 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
 
     // --- every tick
 
-    /** Every tick: delays to Lumora, and outside creative mode the switched tools go off. */
+    /**
+     * Every tick: delays to Lumora; outside creative mode the switched tools go off (the pool stays); NoClip that the
+     * server refused is reported once.
+     */
     void tick(Building b) {
+        if (noClip.refused(b) && context != null) {
+            Translations t = context.translations();
+            context.notifications().warning(t.translate(K + "tool.noclip"), t.translate(K + "noclip.refused"));
+        }
         if (!b.creative()) {
-            switchOff();
+            switchOff(b);
         }
         fast.apply(b);
         refreshMarks();
     }
 
-    private void switchOff() {
+    /** Switches off the tools that only work in creative mode. */
+    private void switchOff(Building b) {
         interaction.active = false;
         replacer.active = false;
         tinker.active = false;
-        pool.active = false;
-    }
-
-    /** The lines of the HUD widget: the tools working right now. */
-    List<String> activeTools(Building b, Translations t) {
-        List<String> out = new ArrayList<>(6);
-        if (!b.creative()) {
-            return out;
-        }
-        if (interaction.on()) {
-            out.add(t.translate(K + "tool.interaction"));
-        }
-        if (replacer.on()) {
-            out.add(t.translate(K + "tool.replacer") + ": " + t.translate(S + "replacer_mode." + replacer.mode.get()));
-        }
-        if (tinker.on()) {
-            out.add(t.translate(K + "tool.tinker"));
-        }
-        if (pool.on()) {
-            out.add(t.translate(K + "tool.pool") + ": " + t.translate(S + "pool_gradient." + pool.gradient.get()));
-        }
-        if (fast.useDelay(true) >= 0) {
-            out.add(t.translate(K + "tool.fast_place", fast.placeDelay.get()));
-        }
-        if (fast.breakDelay(true) >= 0) {
-            out.add(t.translate(K + "tool.fast_break", fast.breakDelay.get()));
-        }
-        return out;
+        noClip.off(b);
     }
 
     @Override
     public void onDisable(AddonContext context) {
         if (interaction != null) {
-            switchOff();
+            switchOff(building);
+            pool.active = false;
             fast.reset();
             startMark = null;
             endMark = null;

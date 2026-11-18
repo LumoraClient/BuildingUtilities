@@ -176,7 +176,10 @@ class Stage2Test {
         assertArrayEquals(new int[]{3, 65, 5}, HotbarPool.placedAt(hit), "on top of the clicked block");
         b.creative = false;
         addon.tick(b);
-        assertFalse(addon.pool.on(), "off outside creative mode");
+        assertTrue(addon.pool.on(), "the pool also works outside creative mode");
+        b.selected = 0;
+        assertEquals(UseHandler.Decision.NORMAL, addon.onUse(b, hit, RED));
+        assertEquals(1, b.selected, "survival: the slot is chosen as well");
     }
 
     // --- Color Picker
@@ -202,11 +205,35 @@ class Stage2Test {
         ColorPicker c = addon.color;
         var all = c.colors(b);
         assertEquals(4, all.size());
-        var near = c.similar(all, 0xA02722, "all", 20, false);
+        var near = c.similar(all, 0xA02722, "all", 20, false, 0);
         assertEquals(List.of("minecraft:red_wool", "minecraft:red_concrete"), near.stream().map(m -> m.entry().id()).toList());
-        assertEquals(List.of("minecraft:red_concrete"), c.similar(all, 0xA02722, "concrete", 20, false).stream().map(m -> m.entry().id()).toList());
-        assertEquals(3, c.similar(all, 0xA02722, "all", 30, true).size(), "with translucent the glass counts too");
-        assertTrue(c.similar(all, 0xA02722, "all", 0, false).size() == 1, "0 %: only the same colour");
+        assertEquals(List.of("minecraft:red_concrete"), c.similar(all, 0xA02722, "concrete", 20, false, 0).stream().map(m -> m.entry().id()).toList());
+        assertEquals(3, c.similar(all, 0xA02722, "all", 30, true, 0).size(), "with translucent the glass counts too");
+        assertTrue(c.similar(all, 0xA02722, "all", 0, false, 0).size() == 1, "0 %: only the same colour");
+    }
+
+    @Test
+    void theFiltersKeepOnlyBlocksWithAllChosenTraits() {
+        b.colors.put("minecraft:red_wool", 0xFFA02722);
+        b.colors.put("minecraft:red_carpet", 0xFFA02722);
+        b.colors.put("minecraft:red_mushroom_block", 0xFFA02722);
+        b.traits.put("minecraft:red_wool", new dev.lumora.api.building.BlockTraits(true, true, true, true));
+        b.traits.put("minecraft:red_carpet", new dev.lumora.api.building.BlockTraits(false, true, false, true));
+        b.traits.put("minecraft:red_mushroom_block", new dev.lumora.api.building.BlockTraits(true, true, true, false));
+        ColorPicker c = addon.color;
+        var all = c.colors(b);
+        assertEquals(0, c.filterBits());
+        assertEquals(3, c.similar(all, 0xA02722, "all", 10, false, c.filterBits()).size());
+        c.toggleFilter(0);
+        assertEquals("f", c.filters.get(), "stored as letters");
+        assertEquals(List.of("minecraft:red_mushroom_block", "minecraft:red_wool"),
+                c.similar(all, 0xA02722, "all", 10, false, c.filterBits()).stream().map(m -> m.entry().id()).toList(), "F: full cubes");
+        c.toggleFilter(3);
+        assertEquals("ft", c.filters.get());
+        assertEquals(List.of("minecraft:red_wool"),
+                c.similar(all, 0xA02722, "all", 10, false, c.filterBits()).stream().map(m -> m.entry().id()).toList(), "F and T");
+        c.toggleFilter(0);
+        assertEquals("t", c.filters.get());
     }
 
     @Test

@@ -119,10 +119,53 @@ class BuildingToolsTest {
     }
 
     @Test
-    void replaceRulesAreParsed() {
-        assertEquals(Map.of("minecraft:stone", "minecraft:andesite", "minecraft:dirt", "minecraft:grass_block"),
-                BlockReplacer.parseRules("stone > andesite, dirt->grass_block, broken, x > x"));
-        assertTrue(BlockReplacer.parseRules("").isEmpty());
+    void theShapeSwapKeepsTheShapeAndTakesTheMaterial() {
+        Set<String> items = Set.of("minecraft:cobblestone_wall", "minecraft:diorite_wall", "minecraft:diorite_slab",
+                "minecraft:stone_slab", "minecraft:oak_fence", "minecraft:spruce_fence", "minecraft:stone_brick_wall",
+                "minecraft:quartz_stairs", "minecraft:red_stained_glass_pane", "minecraft:glass_pane", "minecraft:white_carpet",
+                "minecraft:red_carpet", "minecraft:brick_wall");
+        assertEquals("minecraft:diorite_wall", BlockReplacer.swap("minecraft:cobblestone_wall", "minecraft:diorite", items::contains));
+        assertEquals("minecraft:stone_slab", BlockReplacer.swap("minecraft:diorite_slab", "minecraft:stone", items::contains));
+        assertEquals("minecraft:oak_fence", BlockReplacer.swap("minecraft:spruce_fence", "minecraft:oak_planks", items::contains));
+        assertEquals("minecraft:oak_fence", BlockReplacer.swap("minecraft:spruce_fence", "minecraft:stripped_oak_log", items::contains));
+        assertEquals("minecraft:stone_brick_wall", BlockReplacer.swap("minecraft:diorite_wall", "minecraft:stone_bricks", items::contains));
+        assertEquals("minecraft:brick_wall", BlockReplacer.swap("minecraft:diorite_wall", "minecraft:bricks", items::contains));
+        assertEquals("minecraft:quartz_stairs", BlockReplacer.swap("minecraft:oak_stairs", "minecraft:quartz_block", items::contains));
+        assertEquals("minecraft:red_stained_glass_pane", BlockReplacer.swap("minecraft:glass_pane", "minecraft:red_stained_glass", items::contains));
+        assertEquals("minecraft:glass_pane", BlockReplacer.swap("minecraft:red_stained_glass_pane", "minecraft:glass", items::contains));
+        assertEquals("minecraft:red_carpet", BlockReplacer.swap("minecraft:white_carpet", "minecraft:red_wool", items::contains));
+        assertEquals("minecraft:diorite_wall", BlockReplacer.swap("minecraft:cobblestone_wall", "minecraft:diorite_slab", items::contains),
+                "a shaped block in the hand counts by its material");
+        assertNull(BlockReplacer.swap("minecraft:cobblestone_wall", "minecraft:dirt", items::contains), "no dirt wall");
+        assertNull(BlockReplacer.swap("minecraft:stone", "minecraft:diorite", items::contains), "a full block has no shape");
+    }
+
+    @Test
+    void replacerReplaceSwapsTheMaterialKeepsTheStatesAndPutsTheHeldItemBack() {
+        BlockReplacer r = addon.replacer;
+        r.toggle();
+        r.mode.decode("replace");
+        b.items.addAll(List.of("minecraft:cobblestone_wall", "minecraft:diorite_wall", "minecraft:stone_stairs", "minecraft:diorite_stairs"));
+        ItemSpec diorite = ItemSpec.ofBlock("minecraft:diorite");
+        b.hotbar[0] = diorite;
+        BlockInfo stairs = new BlockInfo("minecraft:stone_stairs", Map.of("facing", "east", "half", "top", "waterlogged", "true"),
+                Map.of("facing", List.of("north", "east", "south", "west"), "half", List.of("top", "bottom"),
+                        "waterlogged", List.of("true", "false")), false, false);
+        ItemSpec with = r.replacement(FakeBuilding.hit(stairs), diorite, b.items::contains);
+        assertEquals("minecraft:diorite_stairs", with.id());
+        assertEquals(Map.of("facing", "east", "half", "top"), with.blockState(), "rotation and half stay, no water");
+        assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, FakeBuilding.hit(FakeBuilding.block("minecraft:cobblestone_wall", false, false)), diorite));
+        assertEquals(List.of("slot 0 minecraft:diorite_wall", "break minecraft:cobblestone_wall", "place minecraft:diorite_wall",
+                "slot 0 minecraft:diorite"), b.log);
+        assertEquals(diorite, b.hotbar[0], "the held block is put back");
+        b.log.clear();
+        assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, FakeBuilding.hit(FakeBuilding.block("minecraft:diorite_wall", false, false)), diorite),
+                "already a diorite wall: nothing happens");
+        assertTrue(b.log.isEmpty());
+        assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, FakeBuilding.hit(FakeBuilding.block("minecraft:dirt", false, false)), diorite),
+                "no shape: becomes the held block");
+        assertEquals(List.of("break minecraft:dirt", "place minecraft:diorite"), b.log);
+        assertNull(r.replacement(FakeBuilding.hit(DIRT), STICK, b.items::contains), "no block in the hand: placed as usual");
     }
 
     @Test
@@ -136,8 +179,8 @@ class BuildingToolsTest {
         b.log.clear();
         assertEquals(UseHandler.Decision.NORMAL, r.onUse(b, FakeBuilding.hit(CHEST), STONE), "contents are protected");
         assertEquals(UseHandler.Decision.NORMAL, r.onUse(b, FakeBuilding.hit(DIRT), STICK), "no block in the hand");
-        assertEquals(UseHandler.Decision.NORMAL, r.onUse(b, FakeBuilding.hit(FakeBuilding.block("minecraft:stone", false, false)), STONE),
-                "already that block");
+        assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, FakeBuilding.hit(FakeBuilding.block("minecraft:stone", false, false)), STONE),
+                "already that block: nothing is placed or replaced");
         assertTrue(b.log.isEmpty());
         r.protect.set(false);
         assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, FakeBuilding.hit(CHEST), STONE));
@@ -146,20 +189,57 @@ class BuildingToolsTest {
     }
 
     @Test
-    void replacerReplaceUsesTheRulesAndPutsTheHeldItemBack() {
-        BlockReplacer r = addon.replacer;
-        r.toggle();
-        r.mode.decode("replace");
-        r.rules.decode("dirt > grass_block");
-        b.hotbar[0] = STICK;
-        assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, FakeBuilding.hit(DIRT), STICK));
-        assertEquals(List.of("slot 0 minecraft:grass_block", "break minecraft:dirt", "place minecraft:grass_block",
-                "slot 0 minecraft:stick"), b.log);
-        assertEquals(STICK, b.hotbar[0]);
-        b.log.clear();
-        assertEquals(UseHandler.Decision.NORMAL, r.onUse(b, FakeBuilding.hit(FakeBuilding.block("minecraft:glass", false, false)), STICK),
-                "no rule: placed as usual");
-        assertNull(r.replacement(FakeBuilding.hit(FakeBuilding.block("minecraft:glass", false, false)), STONE));
+    void theFastKeysSwitchTheirSetting() {
+        assertTrue(addon.fast.togglePlace());
+        assertTrue(addon.fast.place.get());
+        assertTrue(addon.fast.toggleBreak());
+        assertFalse(addon.fast.togglePlace());
+        assertFalse(addon.fast.place.get());
+        assertTrue(addon.fast.breaking.get());
+    }
+
+    @Test
+    void noClipFollowsTheKeyAndReportsWhenTheServerRefuses() {
+        NoClip n = addon.noClip;
+        assertTrue(n.toggle(b));
+        assertTrue(b.noClip);
+        assertFalse(n.refused(b));
+        b.noClip = false;
+        assertTrue(n.refused(b), "Lumora switched it off: the server refused");
+        assertFalse(n.on());
+        assertFalse(n.refused(b), "reported once");
+        n.toggle(b);
+        b.creative = false;
+        addon.tick(b);
+        assertFalse(n.on(), "off outside creative mode");
+        assertFalse(b.noClip);
+    }
+
+    @Test
+    void theHudElementsShowOnlyWorkingToolsWithTheirValue() {
+        var t = new dev.lumora.api.i18n.Translations() {
+            @Override
+            public String translate(String key, Object... args) {
+                return args.length == 0 ? key : key + args[0];
+            }
+
+            @Override
+            public boolean has(String key) {
+                return true;
+            }
+
+            @Override
+            public String language() {
+                return "en_us";
+            }
+        };
+        assertEquals("", addon.toolValue(b, t, "replacer"));
+        addon.replacer.toggle();
+        assertEquals("building-utilities.setting.replacer_mode.default", addon.toolValue(b, t, "replacer"));
+        addon.pool.toggle();
+        b.creative = false;
+        assertEquals("", addon.toolValue(b, t, "replacer"), "creative tools show only in creative mode");
+        assertEquals("building-utilities.setting.pool_gradient.off", addon.toolValue(b, t, "pool"), "the pool works everywhere");
     }
 
     @Test
