@@ -170,6 +170,71 @@ class BuildingToolsTest {
     }
 
     @Test
+    void fencesAndWallsStandInForEachOther() {
+        Set<String> items = Set.of("minecraft:oak_fence", "minecraft:nether_brick_fence", "minecraft:nether_brick_wall",
+                "minecraft:diorite_wall", "minecraft:stone_brick_wall", "minecraft:oak_fence_gate");
+        assertEquals("minecraft:diorite_wall", BlockReplacer.swap("minecraft:oak_fence", "minecraft:diorite", items::contains));
+        assertEquals("minecraft:stone_brick_wall", BlockReplacer.swap("minecraft:oak_fence", "minecraft:stone_bricks", items::contains));
+        assertEquals("minecraft:oak_fence", BlockReplacer.swap("minecraft:diorite_wall", "minecraft:oak_planks", items::contains));
+        assertEquals("minecraft:oak_fence", BlockReplacer.swap("minecraft:diorite_wall", "minecraft:oak_log", items::contains));
+        assertEquals("minecraft:nether_brick_fence", BlockReplacer.swap("minecraft:oak_fence", "minecraft:nether_bricks", items::contains),
+                "both exist: the shape stays");
+        assertEquals("minecraft:nether_brick_wall", BlockReplacer.swap("minecraft:diorite_wall", "minecraft:nether_bricks", items::contains),
+                "both exist: the shape stays");
+        assertNull(BlockReplacer.swap("minecraft:oak_fence", "minecraft:dirt", items::contains), "neither exists");
+        assertNull(BlockReplacer.swap("minecraft:diorite_wall", "minecraft:dirt", items::contains), "neither exists");
+        assertNull(BlockReplacer.swap("minecraft:oak_fence_gate", "minecraft:diorite", items::contains), "gates have no stand-in");
+
+        BlockReplacer r = addon.replacer;
+        r.mode.decode("replace");
+        BlockInfo fence = new BlockInfo("minecraft:oak_fence", Map.of("north", "true", "waterlogged", "false"),
+                Map.of("north", List.of("true", "false"), "waterlogged", List.of("true", "false")), false, false);
+        ItemSpec wall = r.replacement(FakeBuilding.hit(fence), ItemSpec.ofBlock("minecraft:diorite"), items::contains);
+        assertEquals("minecraft:diorite_wall", wall.id());
+        assertTrue(wall.blockState().isEmpty(), "Minecraft connects the wall itself");
+        ItemSpec dirt = ItemSpec.ofBlock("minecraft:dirt");
+        assertEquals(dirt, r.replacement(FakeBuilding.hit(fence), dirt, items::contains), "neither exists: the held block");
+        r.mode.decode("default");
+        ItemSpec diorite = ItemSpec.ofBlock("minecraft:diorite");
+        assertEquals(diorite, r.replacement(FakeBuilding.hit(fence), diorite, items::contains), "DEFAULT is unchanged");
+    }
+
+    @Test
+    void shelvesChangeTheirWoodAndKeepTheirStates() {
+        List<String> woods = List.of("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
+                "pale_oak", "bamboo", "crimson", "warped", "poplar");
+        Set<String> items = new java.util.HashSet<>();
+        woods.forEach(w -> items.add("minecraft:" + w + "_shelf"));
+        for (String w : woods) {
+            for (String held : List.of(w + "_planks", w + "_shelf", w + "_slab", w + "_log", "stripped_" + w + "_wood")) {
+                assertEquals("minecraft:" + w + "_shelf", BlockReplacer.swap("minecraft:oak_shelf", "minecraft:" + held, items::contains), held);
+            }
+        }
+        assertEquals("minecraft:crimson_shelf", BlockReplacer.swap("minecraft:oak_shelf", "minecraft:crimson_stem", items::contains));
+        assertEquals("minecraft:warped_shelf", BlockReplacer.swap("minecraft:oak_shelf", "minecraft:stripped_warped_hyphae", items::contains));
+        assertEquals("minecraft:bamboo_shelf", BlockReplacer.swap("minecraft:oak_shelf", "minecraft:stripped_bamboo_block", items::contains));
+        assertEquals("", BlockReplacer.shape("minecraft:bookshelf"), "bookshelves are full blocks");
+        assertEquals("", BlockReplacer.shape("minecraft:chiseled_bookshelf"), "bookshelves are full blocks");
+
+        BlockReplacer r = addon.replacer;
+        BlockInfo oak = new BlockInfo("minecraft:oak_shelf",
+                Map.of("facing", "east", "powered", "true", "side_chain", "center", "waterlogged", "false"),
+                Map.of("facing", List.of("north", "south", "west", "east"), "powered", List.of("true", "false"),
+                        "side_chain", List.of("unconnected", "right", "center", "left"), "waterlogged", List.of("true", "false")), true, true);
+        BlockHit hit = FakeBuilding.hit(oak);
+        ItemSpec birch = ItemSpec.ofBlock("minecraft:birch_planks");
+        assertNull(r.replacement(hit, birch, items::contains), "DEFAULT: contents are protected");
+        r.mode.decode("replace");
+        ItemSpec shelf = r.replacement(hit, birch, items::contains);
+        assertEquals("minecraft:birch_shelf", shelf.id(), "the wood changes although contents are protected");
+        assertEquals(Map.of("facing", "east", "powered", "true", "side_chain", "center"), shelf.blockState());
+        assertTrue(r.replacement(hit, ItemSpec.ofBlock("minecraft:oak_planks"), items::contains).isEmpty(), "already oak");
+        assertNull(r.replacement(hit, STONE, items::contains), "no stone shelf: stays protected");
+        r.protect.set(false);
+        assertEquals(STONE, r.replacement(hit, STONE, items::contains), "unprotected: the held block");
+    }
+
+    @Test
     void stairsFollowTheFaceYouLookAt() {
         BlockReplacer r = addon.replacer;
         ItemSpec stairs = ItemSpec.ofBlock("minecraft:oak_stairs");

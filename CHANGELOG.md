@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.3.0 (2026-12-25)
+
+- **Block Replacer, Zäune und Mauern:** Gibt es in REPLACE keinen Zaun aus dem Material in deiner Hand, wird der Zaun
+  zur Mauer (Eichenholzzaun + Diorit = Dioritmauer), und umgekehrt die Mauer zum Zaun (Dioritmauer +
+  Eichenholzbretter = Eichenholzzaun). Gibt es beides nicht, wird er wie bisher zum Block in der Hand.
+- **Block Replacer, Regale (Shelves):** REPLACE tauscht die Holzsorte und behält Drehung und Verbindung
+  (Eichenholzregal + Birkenholzbretter = Birkenholzregal), mit allen Holzsorten des Spiels. Das geht auch, wenn
+  „Blöcke mit Inhalt schützen“ an ist; Items im Regal fallen dabei heraus, wie beim Abbauen von Hand.
+- Braucht weiterhin Lumora 0.3.73 (Lumora API 1.12).
+
 ## 1.2.1 (2026-11-18)
 
 - **Tinker entfernt:** das Werkzeug, sein Fenster, seine Taste, sein HUD-Element und seine Texte sind raus. Die anderen
