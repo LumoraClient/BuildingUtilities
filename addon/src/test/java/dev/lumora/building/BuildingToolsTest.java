@@ -234,6 +234,115 @@ class BuildingToolsTest {
         assertEquals(STONE, r.replacement(hit, STONE, items::contains), "unprotected: the held block");
     }
 
+    private static BlockInfo door(String half) {
+        return new BlockInfo("minecraft:oak_door", Map.of("facing", "east", "half", half, "hinge", "right", "open", "true", "powered", "false"),
+                Map.of("half", List.of("upper", "lower"), "open", List.of("true", "false")), true, false);
+    }
+
+    @Test
+    void doorsAreReplacedAsAWholeFromEitherHalf() {
+        BlockReplacer r = addon.replacer;
+        r.toggle();
+        r.mode.decode("replace");
+        b.items.addAll(List.of("minecraft:oak_door", "minecraft:birch_door", "minecraft:iron_door", "minecraft:waxed_copper_door"));
+        b.world.put(List.of(3, 64, 5), door("lower"));
+        b.world.put(List.of(3, 65, 5), door("upper"));
+        ItemSpec birch = ItemSpec.ofBlock("minecraft:birch_planks");
+        for (BlockHit hit : List.of(new BlockHit(3, 65, 5, "west", 3.0, 65.7, 5.5, door("upper")),
+                new BlockHit(3, 64, 5, "west", 3.0, 64.7, 5.5, door("lower")))) {
+            b.hotbar[0] = birch;
+            assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, hit, birch));
+            assertEquals("minecraft:birch_door", b.placedItem.id());
+            assertEquals(Map.of("facing", "east", "hinge", "right", "open", "true", "powered", "false"), b.placedItem.blockState());
+            assertEquals(64, b.broken.y(), "the lower half");
+            assertEquals(64, b.placed.y(), "the lower half");
+            assertEquals(64.7, b.placed.hitY(), 1e-9);
+            assertEquals(birch, b.hotbar[0]);
+        }
+        assertEquals("minecraft:iron_door", BlockReplacer.swap("minecraft:oak_door", "minecraft:iron_block", b.items::contains));
+        assertEquals("minecraft:waxed_copper_door", BlockReplacer.swap("minecraft:oak_door", "minecraft:waxed_copper_block", b.items::contains));
+        // DEFAULT with a door in the hand
+        r.mode.decode("default");
+        ItemSpec iron = ItemSpec.ofBlock("minecraft:iron_door");
+        b.hotbar[0] = iron;
+        r.onUse(b, new BlockHit(3, 65, 5, "west", 3.0, 65.7, 5.5, door("upper")), iron);
+        assertEquals(64, b.placed.y());
+        // another block takes the place that was hit
+        b.hotbar[0] = STONE;
+        r.onUse(b, new BlockHit(3, 65, 5, "west", 3.0, 65.7, 5.5, door("upper")), STONE);
+        assertEquals(65, b.placed.y());
+    }
+
+    private static BlockHit sign(String id, Map<String, String> state) {
+        return new BlockHit(3, 64, 5, "south", 3.5, 64.5, 5.5, new BlockInfo(id, state, Map.of(), true, true));
+    }
+
+    @Test
+    void signsKeepTheirKindAndTheirStates() {
+        BlockReplacer r = addon.replacer;
+        r.toggle();
+        b.items.addAll(List.of("minecraft:oak_sign", "minecraft:birch_sign", "minecraft:oak_hanging_sign", "minecraft:birch_hanging_sign"));
+        b.traits.put("minecraft:stone", new dev.lumora.api.building.BlockTraits(true, true, true, true));
+        BlockInfo stone = FakeBuilding.block("minecraft:stone", false, false);
+        ItemSpec birch = ItemSpec.ofBlock("minecraft:birch_planks");
+        BlockHit wall = sign("minecraft:oak_wall_sign", Map.of("facing", "south", "waterlogged", "false"));
+        assertNull(r.replacement(wall, birch, b.items::contains), "DEFAULT: protected");
+        r.mode.decode("replace");
+        record Case(BlockHit hit, List<Integer> holder, String face, String item, Map<String, String> state) {
+        }
+        for (Case c : List.of(
+                new Case(wall, List.of(3, 64, 4), "south", "birch_sign", Map.of("facing", "south")),
+                new Case(sign("minecraft:oak_wall_sign", Map.of("facing", "west")), List.of(4, 64, 5), "west", "birch_sign", Map.of("facing", "west")),
+                new Case(sign("minecraft:oak_sign", Map.of("rotation", "7")), List.of(3, 63, 5), "up", "birch_sign", Map.of("rotation", "7")),
+                new Case(sign("minecraft:oak_hanging_sign", Map.of("rotation", "3", "attached", "true")), List.of(3, 65, 5), "down",
+                        "birch_hanging_sign", Map.of("rotation", "3", "attached", "true")),
+                new Case(sign("minecraft:oak_wall_hanging_sign", Map.of("facing", "north")), List.of(4, 64, 5), "west",
+                        "birch_hanging_sign", Map.of("facing", "north")),
+                new Case(sign("minecraft:oak_wall_hanging_sign", Map.of("facing", "east")), List.of(3, 64, 4), "south",
+                        "birch_hanging_sign", Map.of("facing", "east")))) {
+            b.world.clear();
+            b.log.clear();
+            b.hotbar[0] = birch;
+            assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, c.hit(), birch));
+            assertTrue(b.log.isEmpty(), "nothing holds it: left alone");
+            b.world.put(c.holder(), stone);
+            r.onUse(b, c.hit(), birch);
+            assertEquals("minecraft:" + c.item(), b.placedItem.id());
+            assertEquals(c.state(), b.placedItem.blockState());
+            assertEquals(c.hit(), b.broken);
+            assertEquals(c.holder(), List.of(b.placed.x(), b.placed.y(), b.placed.z()), "clicks the block that holds it");
+            assertEquals(c.face(), b.placed.face());
+            assertTrue(Math.abs(b.placed.hitX() - b.placed.x() - 0.5) <= 0.5 && Math.abs(b.placed.hitY() - b.placed.y() - 0.5) <= 0.5
+                    && Math.abs(b.placed.hitZ() - b.placed.z() - 0.5) <= 0.5, "the point is on that block");
+        }
+        // a chest behind the sign is not opened, another hanging sign above may be clicked
+        b.world.clear();
+        b.world.put(List.of(3, 64, 4), CHEST);
+        r.onUse(b, wall, birch);
+        assertEquals(wall, b.placed);
+        BlockHit hanging = sign("minecraft:oak_hanging_sign", Map.of("rotation", "0", "attached", "false"));
+        b.world.put(List.of(3, 65, 5), sign("minecraft:oak_wall_hanging_sign", Map.of("facing", "north")).block());
+        r.onUse(b, hanging, birch);
+        assertEquals(65, b.placed.y());
+        // the server would not let the whole text come along
+        b.wholeSigns = false;
+        b.log.clear();
+        int[] told = {0};
+        r.signKept = () -> told[0]++;
+        assertEquals(UseHandler.Decision.CANCEL, r.onUse(b, wall, birch));
+        assertTrue(b.log.isEmpty(), "left alone");
+        assertEquals(1, told[0]);
+        r.protect.set(false);
+        r.onUse(b, wall, birch);
+        assertEquals("minecraft:birch_sign", b.placedItem.id(), "unprotected: replaced as far as it goes");
+        assertEquals(1, told[0]);
+        r.protect.set(true);
+        // already that wood; no such sign
+        assertTrue(r.replacement(wall, ItemSpec.ofBlock("minecraft:oak_planks"), b.items::contains).isEmpty());
+        assertTrue(r.replacement(wall, ItemSpec.ofBlock("minecraft:oak_sign"), b.items::contains).isEmpty());
+        assertNull(r.replacement(wall, STONE, b.items::contains), "no stone sign: stays protected");
+    }
+
     @Test
     void stairsFollowTheFaceYouLookAt() {
         BlockReplacer r = addon.replacer;

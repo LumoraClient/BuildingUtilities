@@ -1,5 +1,19 @@
 # Änderungen
 
+## 1.4.0 (2026-12-26)
+
+- **Block Replacer, Türen:** Eine Tür wird als Ganzes ersetzt, egal ob du die obere oder untere Hälfte triffst.
+  Drehung, Scharnierseite und offen/geschlossen bleiben. Geht mit allen Holz-, Eisen- und Kupfertüren.
+- **Block Replacer, Schilder und Hängeschilder:** REPLACE tauscht die Holzsorte. Stehende Schilder, Wandschilder und
+  Hängeschilder an Decke oder Wand bleiben, was sie sind, und behalten ihre Drehung. Das geht auch, wenn „Blöcke mit
+  Inhalt schützen“ an ist.
+- **Schildtext bleibt:** Vorder- und Rückseite, Farben, Leuchten und Wachs kommen mit, das Schreibfenster bleibt zu.
+  In 26.3 geht das für alle im Kreativmodus, nur Klick-Befehle brauchen OP-Rechte. In 26.1 und 26.2 erlaubt Minecraft
+  es nur mit OP-Rechten, sonst nur einfachen Text auf der Vorderseite. Ginge etwas verloren, bleibt das Schild
+  unverändert und eine Meldung sagt es; ohne „Blöcke mit Inhalt schützen“ wird es trotzdem ersetzt.
+- Hält nichts mehr das Schild, bleibt es unverändert, statt zu verschwinden.
+- Braucht einen Lumora Client mit API 1.16.
+
 ## 1.3.0 (2026-12-25)
 
 - **Block Replacer, Zäune und Mauern:** Gibt es in REPLACE keinen Zaun aus dem Material in deiner Hand, wird der Zaun

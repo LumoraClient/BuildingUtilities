@@ -77,6 +77,9 @@ public final class BuildingUtilitiesAddon implements LumoraAddon {
             return;
         }
         b.onUse((hit, held) -> onUse(b, hit, held));
+        replacer.signKept = () -> {
+            context.notifications().warning(t.translate(K + "tool.replacer"), t.translate(K + "replacer.sign_kept"));
+        };
         b.onPick(hit -> picker.pick(b, hit));
         key("interaction", Keys.G, interaction.enabled, () -> say("interaction", interaction.toggle()));
         key("replacer", Keys.UNBOUND, replacer.enabled, () -> say("replacer", replacer.toggle()));

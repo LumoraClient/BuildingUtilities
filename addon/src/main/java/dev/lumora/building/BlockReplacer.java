@@ -1,6 +1,7 @@
 package dev.lumora.building;
 
 import dev.lumora.api.building.BlockHit;
+import dev.lumora.api.building.BlockInfo;
 import dev.lumora.api.building.Building;
 import dev.lumora.api.building.ItemSpec;
 import dev.lumora.api.building.UseHandler;
@@ -30,8 +31,12 @@ import java.util.function.Predicate;
  * of the old block.
  * In both modes nothing happens when the block already is what it would become. Replacing is breaking the block and
  * placing the new one in its place, the same two actions a player in creative mode would do. Blocks with contents
- * (chests …) are protected unless that is switched off; a shelf may still change its wood in REPLACE (Minecraft drops
- * the items on it, as when it is broken by hand). Creative mode only.
+ * (chests …) are protected unless that is switched off; shelves and signs may still change their wood in REPLACE
+ * (Minecraft drops the items on a shelf, as when it is broken by hand; a sign keeps its text, and stays as it is when
+ * the server would only let a part of it come along). Creative mode only.
+ * <p>
+ * Doors are replaced as a whole, whichever half is hit. Signs keep their kind (standing, on a wall, hanging from the
+ * ceiling or from a wall): the new one is placed by clicking the block that holds the old one.
  */
 final class BlockReplacer {
     static final String K = BuildingUtilitiesAddon.ID + ".setting.";
@@ -44,6 +49,8 @@ final class BlockReplacer {
     /** Endings of full blocks that are not part of the material name (oak_planks → oak, quartz_block → quartz). */
     static final List<String> MATERIAL_ENDINGS = List.of("_planks", "_block", "_wool", "_log", "_wood", "_stem",
             "_hyphae", "_concrete_powder", "_concrete", "_glazed_terracotta", "_terracotta", "_stained_glass");
+    /** Shapes whose item is named after another shape: the sign item places the standing and the wall sign. */
+    static final Map<String, String> ITEM_SHAPES = Map.of("_wall_sign", "_sign", "_wall_hanging_sign", "_hanging_sign");
     /** Click decision "do nothing": the block already is what it would become. */
     static final ItemSpec NOTHING = ItemSpec.EMPTY;
 
@@ -52,6 +59,9 @@ final class BlockReplacer {
     final BooleanSetting protect;
     /** Switched on with the key; off again outside creative mode. */
     boolean active;
+    /** Told when a sign was left alone because its text would not come along completely. */
+    Runnable signKept = () -> {
+    };
     private Set<String> items;
 
     BlockReplacer(SettingsGroup s) {
@@ -97,6 +107,21 @@ final class BlockReplacer {
         return "";
     }
 
+    /** The shape ending of the item that places a block of this shape. */
+    static String itemShape(String shape) {
+        return ITEM_SHAPES.getOrDefault(shape, shape);
+    }
+
+    /** The id of the item that places this block ({@code oak_wall_sign} → {@code oak_sign}). */
+    static String itemId(String block) {
+        String shape = shape(block);
+        return block.substring(0, block.length() - shape.length()) + itemShape(shape);
+    }
+
+    static boolean sign(String shape) {
+        return shape.endsWith("_sign");
+    }
+
     /**
      * Material names a held block can stand for, best first: {@code minecraft:oak_planks} → oak_planks, oak;
      * {@code minecraft:stone_bricks} → stone_bricks, stone_brick; {@code minecraft:diorite_slab} → diorite.
@@ -125,12 +150,12 @@ final class BlockReplacer {
     }
 
     /**
-     * The block id in the shape of {@code target} made of the material of {@code held} ({@code stone_wall} +
+     * The item id in the shape of {@code target} made of the material of {@code held} ({@code stone_wall} +
      * {@code diorite} → {@code diorite_wall}), else in its stand-in shape ({@code oak_fence} + {@code diorite} →
      * {@code diorite_wall}); null if the target has no shape or neither block exists.
      */
     static String swap(String target, String held, Predicate<String> exists) {
-        String shape = shape(target);
+        String shape = itemShape(shape(target));
         if (shape.isEmpty()) {
             return null;
         }
@@ -161,18 +186,18 @@ final class BlockReplacer {
         }
         String shape = shape(hit.block().id());
         String shaped = "replace".equals(mode.get()) ? swap(hit.block().id(), held.id(), exists) : null;
-        boolean shelfWood = shaped != null && shape.equals("_shelf");
-        if (protect.get() && hit.block().container() && !shelfWood) {
+        boolean newWood = shaped != null && (shape.equals("_shelf") || sign(shape));
+        if (protect.get() && hit.block().container() && !newWood) {
             return null;
         }
         ItemSpec with = held;
         if (shaped != null) {
             // fences and walls describe their connections differently: Minecraft works them out for a stand-in
-            boolean sameShape = shaped.endsWith(shape);
+            boolean sameShape = shaped.endsWith(itemShape(shape));
             with = ItemSpec.ofBlock(shaped).withBlockState(sameShape ? keptState(hit) : Map.of());
         }
         String half = held.id().endsWith("_stairs") ? stairHalf(hit, with.id()) : null;
-        if (with.id().equals(hit.block().id()) && (half == null || half.equals(hit.block().properties().get("half")))) {
+        if (with.id().equals(itemId(hit.block().id())) && (half == null || half.equals(hit.block().properties().get("half")))) {
             return NOTHING;
         }
         return half == null ? with : withHalf(with, half);
@@ -212,6 +237,66 @@ final class BlockReplacer {
         return keep;
     }
 
+    /** The block to break: a door that becomes another door is replaced from its lower half, which places both. */
+    static BlockHit whole(Building b, BlockHit hit, ItemSpec with) {
+        if (!shape(hit.block().id()).equals("_door") || !shape(with.id()).equals("_door")
+                || !"upper".equals(hit.block().properties().get("half"))) {
+            return hit;
+        }
+        BlockInfo below = b.block(hit.x(), hit.y() - 1, hit.z());
+        return below.id().equals(hit.block().id()) ? hit.at(hit.x(), hit.y() - 1, hit.z(), below) : hit;
+    }
+
+    /**
+     * Where to click to place the new block: the place of the old one, but for a sign that stays a sign the side of the
+     * block holding it. Minecraft goes by the clicked side first, otherwise by where the player looks, and could turn a
+     * wall sign into a standing one. Null if nothing holds the sign any more: Minecraft would refuse the new one.
+     */
+    static BlockHit click(Building b, BlockHit hit, ItemSpec with) {
+        String shape = shape(hit.block().id());
+        if (!sign(shape) || !shape(with.id()).equals(itemShape(shape))) {
+            return hit;
+        }
+        String facing = hit.block().properties().getOrDefault("facing", "north");
+        List<String> sides = switch (shape) {
+            case "_wall_sign" -> List.of(opposite(facing));
+            case "_wall_hanging_sign" -> facing.equals("north") || facing.equals("south")
+                    ? List.of("west", "east") : List.of("north", "south");
+            case "_hanging_sign" -> List.of("up");
+            default -> List.of("down");
+        };
+        boolean held = false;
+        for (String side : sides) {
+            int dx = side.equals("east") ? 1 : side.equals("west") ? -1 : 0;
+            int dy = side.equals("up") ? 1 : side.equals("down") ? -1 : 0;
+            int dz = side.equals("south") ? 1 : side.equals("north") ? -1 : 0;
+            BlockInfo holder = b.block(hit.x() + dx, hit.y() + dy, hit.z() + dz);
+            boolean chain = itemShape(shape).equals("_hanging_sign") && shape(holder.id()).endsWith("_hanging_sign");
+            // a hanging sign stays when the block beside it is gone, so its holder has to be checked
+            if (holder.isAir() || (shape.equals("_wall_hanging_sign") && !chain && !b.blockTraits(holder.id()).solid())) {
+                continue;
+            }
+            held = true;
+            // a click would open a chest or press a button; hanging signs let another hanging sign be attached
+            if (!holder.interactive() || chain) {
+                return new BlockHit(hit.x() + dx, hit.y() + dy, hit.z() + dz, opposite(side), hit.x() + 0.5 + dx * 0.5,
+                        hit.y() + 0.5 + dy * 0.5, hit.z() + 0.5 + dz * 0.5, holder);
+            }
+        }
+        return held ? hit : null;
+    }
+
+    static String opposite(String side) {
+        return switch (side) {
+            case "north" -> "south";
+            case "south" -> "north";
+            case "west" -> "east";
+            case "east" -> "west";
+            case "up" -> "down";
+            default -> "up";
+        };
+    }
+
     UseHandler.Decision onUse(Building b, BlockHit hit, ItemSpec held) {
         if (!on() || !b.creative()) {
             return UseHandler.Decision.NORMAL;
@@ -224,18 +309,16 @@ final class BlockReplacer {
         if (with == NOTHING) {
             return UseHandler.Decision.CANCEL;
         }
-        int slot = b.selectedSlot();
-        ItemSpec before = b.hotbar(slot);
-        boolean swap = !with.sameAs(before);
-        if (swap && !b.setCreativeSlot(slot, with)) {
-            return UseHandler.Decision.NORMAL;
+        BlockHit old = whole(b, hit, with);
+        BlockHit click = click(b, old, with);
+        if (click == null) {
+            return UseHandler.Decision.CANCEL;
         }
-        if (b.breakBlock(hit)) {
-            b.place(hit);
+        if (protect.get() && sign(shape(old.block().id())) && !b.keepsContents(old)) {
+            signKept.run();
+            return UseHandler.Decision.CANCEL;
         }
-        if (swap) {
-            b.setCreativeSlot(slot, before);
-        }
+        b.replace(old, click, with);
         return UseHandler.Decision.CANCEL;
     }
 }

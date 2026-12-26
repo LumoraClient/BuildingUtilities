@@ -31,6 +31,12 @@ final class FakeBuilding implements Building {
         Arrays.fill(hotbar, ItemSpec.EMPTY);
     }
 
+    /** Blocks by position, air elsewhere. */
+    final Map<List<Integer>, BlockInfo> world = new java.util.HashMap<>();
+    BlockHit broken;
+    BlockHit placed;
+    ItemSpec placedItem;
+
     static BlockInfo block(String id, boolean interactive, boolean container) {
         return new BlockInfo(id, Map.of(), Map.of(), interactive, container);
     }
@@ -56,7 +62,7 @@ final class FakeBuilding implements Building {
 
     @Override
     public BlockInfo block(int x, int y, int z) {
-        return BlockInfo.AIR;
+        return world.getOrDefault(List.of(x, y, z), BlockInfo.AIR);
     }
 
     @Override
@@ -98,12 +104,23 @@ final class FakeBuilding implements Building {
 
     @Override
     public boolean breakBlock(BlockHit hit) {
+        broken = hit;
         log.add("break " + hit.block().id());
         return creative;
     }
 
+    /** Whether a sign may be copied completely (operator rights). */
+    boolean wholeSigns = true;
+
+    @Override
+    public boolean keepsContents(BlockHit hit) {
+        return hit.block().id().endsWith("_sign") ? wholeSigns : !hit.block().container();
+    }
+
     @Override
     public boolean place(BlockHit hit) {
+        placed = hit;
+        placedItem = hotbar[selected];
         log.add("place " + hotbar[selected].id());
         return creative;
     }
